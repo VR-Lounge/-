@@ -2200,7 +2200,7 @@
       <button type="button" id="refreshExpensesBtn" class="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-2 rounded-lg font-medium flex items-center text-sm">
         <i class="fa-solid fa-sync-alt mr-2"></i>Обновить
       </button>
-      <button id="addExpenseBtn" onclick="document.getElementById('addExpenseModal').classList.remove('hidden')" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-semibold flex items-center">
+      <button id="addExpenseBtn" onclick="openAddExpenseModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-semibold flex items-center">
         <i class="fa-solid fa-plus mr-2"></i>Добавить расход
       </button>
     </div>
@@ -2215,6 +2215,7 @@
         <option value="consumables">Расходные материалы</option>
         <option value="equipment">Оборудование</option>
         <option value="food">Продукты</option>
+        <option value="admin_salary">Зарплата админов</option>
         <option value="other">Прочее</option>
       </select>
     </div>
@@ -2395,31 +2396,79 @@
 
 <!-- === МОДАЛЬНОЕ ОКНО ДОБАВЛЕНИЯ РАСХОДА === -->
 <div id="addExpenseModal" class="fixed inset-0 bg-black bg-opacity-40 flex items-center justify-center z-50 hidden">
-  <div class="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md relative">
+  <div class="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md relative max-h-[90vh] overflow-y-auto">
     <button onclick="document.getElementById('addExpenseModal').classList.add('hidden')" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-2xl">&times;</button>
     <h3 class="text-xl font-bold mb-4 text-gray-900 flex items-center"><i class="fas fa-plus mr-2 text-blue-500"></i>Добавить расход</h3>
     <form id="addExpenseForm" class="space-y-4" onsubmit="return false;">
       <div>
         <label class="block text-sm mb-1 text-gray-700">Категория</label>
-        <select name="category" required class="border rounded-lg px-3 py-2 w-full">
+        <select name="category" id="expenseCategorySelect" required class="border rounded-lg px-3 py-2 w-full" onchange="onExpenseCategoryChange()">
           <option value="utilities">Коммунальные услуги</option>
           <option value="consumables">Расходные материалы</option>
           <option value="equipment">Оборудование</option>
           <option value="food">Продукты</option>
+          <option value="admin_salary">Зарплата админов</option>
           <option value="other">Прочее</option>
         </select>
       </div>
-      <div>
-        <label class="block text-sm mb-1 text-gray-700">Описание</label>
-        <input name="description" required maxlength="100" class="border rounded-lg px-3 py-2 w-full" placeholder="Что купили?" />
+
+      <!-- Обычный расход -->
+      <div id="expenseRegularFields" class="space-y-4">
+        <div>
+          <label class="block text-sm mb-1 text-gray-700">Описание</label>
+          <input name="description" id="expenseDescriptionInput" maxlength="100" class="border rounded-lg px-3 py-2 w-full" placeholder="Что купили?" />
+        </div>
+        <div>
+          <label class="block text-sm mb-1 text-gray-700">Сумма (₽)</label>
+          <input name="amount" id="expenseAmountInput" type="number" min="1" step="0.01" class="border rounded-lg px-3 py-2 w-full" placeholder="0" />
+        </div>
       </div>
-      <div>
-        <label class="block text-sm mb-1 text-gray-700">Сумма (₽)</label>
-        <input name="amount" type="number" min="1" required class="border rounded-lg px-3 py-2 w-full" placeholder="0" />
+
+      <!-- Зарплата админов -->
+      <div id="expenseSalaryFields" class="space-y-4 hidden">
+        <p id="expenseSalaryWeekHint" class="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2"></p>
+        <div>
+          <label class="block text-sm mb-1 text-gray-700">Администратор</label>
+          <select id="expenseSalaryAdminSelect" class="border rounded-lg px-3 py-2 w-full" onchange="onExpenseSalaryAdminChange()">
+            <option value="">Загрузка…</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm mb-1 text-gray-700">База к выплате</label>
+            <input id="expenseSalaryBaseDisplay" type="text" readonly class="border rounded-lg px-3 py-2 w-full bg-gray-50 text-gray-800 font-medium" value="—" />
+          </div>
+          <div>
+            <label class="block text-sm mb-1 text-gray-700">Премия / Штраф (±)</label>
+            <input id="expenseSalaryAdjustment" type="number" step="1" class="border rounded-lg px-3 py-2 w-full" value="0" oninput="updateExpenseSalaryTotal()" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm mb-1 text-gray-700">Итого к сохранению</label>
+          <input id="expenseSalaryTotalDisplay" type="text" readonly class="border rounded-lg px-3 py-2 w-full bg-blue-50 text-blue-800 font-semibold" value="—" />
+        </div>
+        <div>
+          <label class="block text-sm mb-1 text-gray-700">Способ выплаты</label>
+          <select id="expenseSalaryPaymentMethod" class="border rounded-lg px-3 py-2 w-full">
+            <option value="cash">Наличными</option>
+            <option value="transfer">Переводом</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm mb-1 text-gray-700">Кто заплатил</label>
+          <input id="expenseSalaryPaidBy" type="text" maxlength="80" class="border rounded-lg px-3 py-2 w-full" placeholder="Артур / Александр / Юлия" list="expensePayersList" />
+          <datalist id="expensePayersList">
+            <option value="Артур"></option>
+            <option value="Александр"></option>
+            <option value="Юлия"></option>
+          </datalist>
+        </div>
+        <p id="expenseSalaryDupWarn" class="hidden text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"></p>
       </div>
+
       <div>
         <label class="block text-sm mb-1 text-gray-700">Дата</label>
-        <input name="date" type="date" required class="border rounded-lg px-3 py-2 w-full" />
+        <input name="date" id="expenseDateInput" type="date" required class="border rounded-lg px-3 py-2 w-full" />
       </div>
       <div class="flex justify-end gap-2 mt-4">
         <button type="button" onclick="document.getElementById('addExpenseModal').classList.add('hidden')" class="px-4 py-2 rounded-lg bg-gray-200 hover:bg-gray-300 text-gray-700">Отмена</button>
@@ -2433,37 +2482,235 @@
   <script type="module">
     import { initGiftCardsCrm } from './gift-cards.js?v=20261130-quota';
 
-    // Функция обработки добавления расхода
+    let expenseSalaryBasis = null;
+    let expenseSalaryBaseAmount = 0;
+
+    function formatRub(n) {
+      return `${Number(n || 0).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽`;
+    }
+
+    function paymentMethodLabel(method) {
+      if (method === 'transfer') return 'перевод';
+      return 'нал';
+    }
+
+    function updateExpenseSalaryTotal() {
+      const adjEl = document.getElementById('expenseSalaryAdjustment');
+      const totalEl = document.getElementById('expenseSalaryTotalDisplay');
+      const adjustment = Number(adjEl?.value || 0);
+      const total = expenseSalaryBaseAmount + adjustment;
+      if (totalEl) totalEl.value = formatRub(total);
+      return total;
+    }
+    window.updateExpenseSalaryTotal = updateExpenseSalaryTotal;
+
+    function onExpenseSalaryAdminChange() {
+      const select = document.getElementById('expenseSalaryAdminSelect');
+      const baseEl = document.getElementById('expenseSalaryBaseDisplay');
+      const warnEl = document.getElementById('expenseSalaryDupWarn');
+      const adminId = select?.value || '';
+      const row = expenseSalaryBasis?.byAdmin?.[adminId];
+      expenseSalaryBaseAmount = row ? Number(row.amount) || 0 : 0;
+      if (baseEl) baseEl.value = adminId ? formatRub(expenseSalaryBaseAmount) : '—';
+      updateExpenseSalaryTotal();
+
+      if (warnEl) {
+        if (adminId && expenseSalaryBasis?.paidWeekKey) {
+          const dups = (expenses || []).filter(e =>
+            e.category === 'admin_salary' &&
+            e.adminId === adminId &&
+            e.paidWeekKey === expenseSalaryBasis.paidWeekKey
+          );
+          if (dups.length) {
+            const paid = dups.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+            warnEl.textContent = `Уже есть выплата за эту неделю (${dups.length}): ${formatRub(paid)}. Сохраните только если это доплата или исправление.`;
+            warnEl.classList.remove('hidden');
+          } else {
+            warnEl.classList.add('hidden');
+            warnEl.textContent = '';
+          }
+        } else {
+          warnEl.classList.add('hidden');
+        }
+      }
+    }
+    window.onExpenseSalaryAdminChange = onExpenseSalaryAdminChange;
+
+    async function onExpenseCategoryChange() {
+      const category = document.getElementById('expenseCategorySelect')?.value;
+      const regular = document.getElementById('expenseRegularFields');
+      const salary = document.getElementById('expenseSalaryFields');
+      const desc = document.getElementById('expenseDescriptionInput');
+      const amount = document.getElementById('expenseAmountInput');
+      const isSalary = category === 'admin_salary';
+
+      if (regular) regular.classList.toggle('hidden', isSalary);
+      if (salary) salary.classList.toggle('hidden', !isSalary);
+      if (desc) desc.required = !isSalary;
+      if (amount) amount.required = !isSalary;
+
+      if (isSalary) {
+        const adminSelect = document.getElementById('expenseSalaryAdminSelect');
+        const hint = document.getElementById('expenseSalaryWeekHint');
+        if (adminSelect) {
+          adminSelect.innerHTML = '<option value="">Загрузка админов…</option>';
+        }
+        try {
+          if (typeof ensurePayrollDataForSalaryExpense === 'function') {
+            expenseSalaryBasis = await ensurePayrollDataForSalaryExpense();
+          } else if (typeof getAdminSalaryPaymentBasis === 'function') {
+            expenseSalaryBasis = getAdminSalaryPaymentBasis();
+          }
+          const weekOpts = { day: '2-digit', month: 'short' };
+          if (hint && expenseSalaryBasis) {
+            const from = expenseSalaryBasis.weekStartDate?.toLocaleDateString('ru-RU', weekOpts) || expenseSalaryBasis.weekStart;
+            const to = expenseSalaryBasis.weekEndDate?.toLocaleDateString('ru-RU', weekOpts) || expenseSalaryBasis.weekEnd;
+            hint.textContent = `Сумма = «Сегодня к выплате» за закрытую неделю ${from}–${to} (paidWeekKey ${expenseSalaryBasis.paidWeekKey}).`;
+          }
+          if (adminSelect) {
+            const options = Object.values(expenseSalaryBasis?.byAdmin || {});
+            adminSelect.innerHTML = '<option value="">Выберите админа</option>' +
+              options.map(a => `<option value="${a.id}">${a.name} — ${formatRub(a.amount)}</option>`).join('');
+          }
+          expenseSalaryBaseAmount = 0;
+          const adj = document.getElementById('expenseSalaryAdjustment');
+          if (adj) adj.value = '0';
+          onExpenseSalaryAdminChange();
+        } catch (error) {
+          console.error('Ошибка загрузки базы зарплаты:', error);
+          if (hint) hint.textContent = 'Не удалось посчитать базу (квота Firestore или нет данных). Можно подождать сброса ~11:00 МСК.';
+          if (adminSelect) adminSelect.innerHTML = '<option value="">Нет данных</option>';
+        }
+      }
+    }
+    window.onExpenseCategoryChange = onExpenseCategoryChange;
+
+    async function openAddExpenseModal() {
+      const modal = document.getElementById('addExpenseModal');
+      const form = document.getElementById('addExpenseForm');
+      const dateInput = document.getElementById('expenseDateInput');
+      if (!modal || !form) return;
+      form.reset();
+      expenseSalaryBasis = null;
+      expenseSalaryBaseAmount = 0;
+      const today = new Date();
+      if (dateInput) {
+        dateInput.value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      }
+      modal.classList.remove('hidden');
+      await onExpenseCategoryChange();
+    }
+    window.openAddExpenseModal = openAddExpenseModal;
+
     async function handleAddExpense(event) {
-  event.preventDefault();
-  const form = document.getElementById('addExpenseForm');
-  const modal = document.getElementById('addExpenseModal');
-  
-  try {
-    if (!auth.currentUser) {
-      throw new Error('Пользователь не авторизован');
+      event.preventDefault();
+      const form = document.getElementById('addExpenseForm');
+      const modal = document.getElementById('addExpenseModal');
+
+      try {
+        if (!auth.currentUser) {
+          throw new Error('Пользователь не авторизован');
+        }
+
+        const category = form.category.value;
+        const dateValue = form.date.value;
+        if (!dateValue) {
+          alert('Укажите дату');
+          return;
+        }
+
+        let expenseData;
+
+        if (category === 'admin_salary') {
+          const adminId = document.getElementById('expenseSalaryAdminSelect')?.value;
+          const adminRow = expenseSalaryBasis?.byAdmin?.[adminId];
+          if (!adminId || !adminRow) {
+            alert('Выберите администратора');
+            return;
+          }
+          const paymentMethod = document.getElementById('expenseSalaryPaymentMethod')?.value || 'cash';
+          const paidByNote = (document.getElementById('expenseSalaryPaidBy')?.value || '').trim();
+          if (!paidByNote) {
+            alert('Укажите, кто заплатил');
+            return;
+          }
+          const adjustment = Number(document.getElementById('expenseSalaryAdjustment')?.value || 0);
+          const base = Number(adminRow.amount) || 0;
+          const total = base + adjustment;
+          if (total <= 0) {
+            alert('Итоговая сумма должна быть больше 0');
+            return;
+          }
+
+          const paidWeekKey = expenseSalaryBasis.paidWeekKey;
+          const dups = (expenses || []).filter(e =>
+            e.category === 'admin_salary' && e.adminId === adminId && e.paidWeekKey === paidWeekKey
+          );
+          if (dups.length) {
+            const ok = confirm(
+              `За неделю ${expenseSalaryBasis.weekStart}–${expenseSalaryBasis.weekEnd} уже есть выплата ${adminRow.name}. Сохранить ещё одну?`
+            );
+            if (!ok) return;
+          }
+
+          const methodRu = paymentMethodLabel(paymentMethod);
+          const adjNote = adjustment
+            ? (adjustment > 0 ? ` · премия +${adjustment}` : ` · штраф ${adjustment}`)
+            : '';
+          expenseData = {
+            category: 'admin_salary',
+            description: `${adminRow.name} · ${methodRu} · ${paidByNote}${adjNote}`,
+            amount: total,
+            date: new Date(dateValue + 'T12:00:00'),
+            createdAt: new Date(),
+            createdBy: auth.currentUser.uid,
+            adminId,
+            adminName: adminRow.name,
+            payrollBase: base,
+            payrollAdjustment: adjustment,
+            paymentMethod,
+            paidByNote,
+            paidWeekKey,
+            paidWeekStart: expenseSalaryBasis.weekStart,
+            paidWeekEnd: expenseSalaryBasis.weekEnd
+          };
+        } else {
+          const description = (form.description.value || '').trim();
+          const amount = Number(form.amount.value);
+          if (!description) {
+            alert('Укажите описание');
+            return;
+          }
+          if (!amount || amount <= 0) {
+            alert('Укажите сумму');
+            return;
+          }
+          expenseData = {
+            category,
+            description,
+            amount,
+            date: new Date(dateValue + 'T12:00:00'),
+            createdAt: new Date(),
+            createdBy: auth.currentUser.uid
+          };
+        }
+
+        await addDoc(collection(db, 'expenses'), expenseData);
+        modal.classList.add('hidden');
+        form.reset();
+        if (typeof fetchExpensesOnce === 'function') {
+          await fetchExpensesOnce(true);
+        }
+      } catch (error) {
+        console.error('Ошибка при добавлении расхода:', error);
+        const msg = String(error?.message || error || '');
+        if (/resource.?exhausted|quota/i.test(msg)) {
+          alert('Квота Firestore исчерпана. Код уже готов — сохранение заработает после сброса (~11:00 МСК).');
+        } else {
+          alert('Не удалось сохранить расход. Попробуйте позже.');
+        }
+      }
     }
-    
-    const expenseData = {
-      category: form.category.value,
-      description: form.description.value,
-      amount: Number(form.amount.value),
-      date: new Date(form.date.value),
-      createdAt: new Date(),
-      createdBy: auth.currentUser.uid
-    };
-    
-    await addDoc(collection(db, 'expenses'), expenseData);
-    modal.classList.add('hidden');
-    form.reset();
-    if (typeof fetchExpensesOnce === 'function') {
-      await fetchExpensesOnce(true);
-    }
-  } catch (error) {
-    console.error('Ошибка при добавлении расхода:', error);
-    alert('Произошла ошибка при сохранении расхода. Пожалуйста, попробуйте позже.');
-  }
-}
 
     window.handleAddExpense = handleAddExpense;
 
@@ -5162,12 +5409,41 @@
       // Зарплата ведущей
       const hostessSalary = hostessData.totalRevenue || 0;
       
-      // Расходы из "Учёт расходов"
-      // ВАЖНО: Нужно получить ВСЕ расходы за выбранный месяц, независимо от текущего фильтра
-      // Используем ту же логику, что и в updateStatistics(), но с правильным месяцем
+      // Расходы из «Учёт расходов»
+      // admin_salary не кладём в «прочие» — иначе двойной счёт с начисленными ЗП админов.
+      // В отчёте показываем отдельно: начислено (логика Финансов) и выплачено (expenses).
       let totalOtherExpenses = 0;
-      
-      // Получаем все расходы напрямую из Firestore за нужный месяц
+      let adminSalariesPaid = 0;
+      let adminSalariesPaidCash = 0;
+      let adminSalariesPaidTransfer = 0;
+      const adminSalaryPayments = []; // детализация выплат
+
+      const consumeExpenseDocs = (docsOrItems, fromSnapshot) => {
+        docsOrItems.forEach(item => {
+          const data = fromSnapshot ? item.data() : item;
+          const amount = parseFloat(data.amount) || 0;
+          if (data.category === 'admin_salary') {
+            adminSalariesPaid += amount;
+            if (data.paymentMethod === 'transfer') adminSalariesPaidTransfer += amount;
+            else adminSalariesPaidCash += amount;
+            adminSalaryPayments.push({
+              adminId: data.adminId || '',
+              adminName: data.adminName || 'Админ',
+              amount,
+              paymentMethod: data.paymentMethod || 'cash',
+              paidByNote: data.paidByNote || '',
+              paidWeekKey: data.paidWeekKey || '',
+              payrollBase: data.payrollBase,
+              payrollAdjustment: data.payrollAdjustment,
+              date: fromSnapshot ? normalizeToDate(data.date) : (data.date instanceof Date ? data.date : normalizeToDate(data.date)),
+              description: data.description || ''
+            });
+          } else {
+            totalOtherExpenses += amount;
+          }
+        });
+      };
+
       try {
         const expensesCollection = collection(db, 'expenses');
         const expensesQuery = query(
@@ -5175,50 +5451,36 @@
           where('date', '>=', startOfMonth),
           where('date', '<', endOfMonth)
         );
-        
-        // Выполняем запрос для получения расходов за нужный месяц
         const expensesSnapshot = await getDocs(expensesQuery);
-        totalOtherExpenses = expensesSnapshot.docs.reduce((sum, doc) => {
-          const data = doc.data();
-          const amount = parseFloat(data.amount) || 0;
-          return sum + amount;
-        }, 0);
-        console.log(`Загружено расходов за месяц: ${expensesSnapshot.docs.length}, сумма: ${totalOtherExpenses.toLocaleString('ru-RU')} ₽`);
+        consumeExpenseDocs(expensesSnapshot.docs, true);
+        console.log(`Расходы месяца: docs=${expensesSnapshot.docs.length}, прочие=${totalOtherExpenses}, выплачено ЗП=${adminSalariesPaid}`);
       } catch (error) {
         console.error('Ошибка при загрузке расходов для расчета прибыли:', error);
-        // Fallback: используем существующую переменную expenses, если запрос не удался
         if (expenses && Array.isArray(expenses)) {
-          totalOtherExpenses = expenses
-            .filter(e => {
-              if (!e.date) return false;
-              let expenseDate;
-              if (e.date instanceof Date) {
-                expenseDate = e.date;
-              } else if (typeof e.date.toDate === 'function') {
-                expenseDate = e.date.toDate();
-              } else {
-                expenseDate = new Date(e.date);
-              }
-              if (isNaN(expenseDate.getTime())) return false;
-              return expenseDate >= startOfMonth && expenseDate < endOfMonth;
-            })
-            .reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
+          const monthItems = expenses.filter(e => {
+            if (!e.date) return false;
+            const expenseDate = normalizeToDate(e.date);
+            if (isNaN(expenseDate.getTime())) return false;
+            return expenseDate >= startOfMonth && expenseDate < endOfMonth;
+          });
+          consumeExpenseDocs(monthItems, false);
         }
       }
-      
-      // Общая сумма всех расходов
+
+      // Чистая прибыль: начисленные ЗП (не выплаченные) + ведущая + прочие без admin_salary
       const totalExpenses = totalAdminSalaries + hostessSalary + totalOtherExpenses;
-      
-      // Чистая прибыль
       const netProfit = totalMonthRevenue - totalExpenses;
 
-      // 5. Отображение результатов
       console.log('Final salaryData:', salaryData);
       console.log('Hostess data:', hostessData);
-      console.log('Total expenses:', totalExpenses, '(admins:', totalAdminSalaries, ', hostess:', hostessSalary, ', other:', totalOtherExpenses, ')');
+      console.log('Total expenses:', totalExpenses, '(accrued admins:', totalAdminSalaries, ', paid admins:', adminSalariesPaid, ', hostess:', hostessSalary, ', other:', totalOtherExpenses, ')');
       console.log('Net profit:', netProfit);
       renderSalaryResults(salaryData, totalMonthRevenue, hostessData, {
         totalAdminSalaries,
+        adminSalariesPaid,
+        adminSalariesPaidCash,
+        adminSalariesPaidTransfer,
+        adminSalaryPayments,
         hostessSalary,
         totalOtherExpenses,
         totalExpenses,
@@ -5227,7 +5489,7 @@
     }
 
 
-    function renderSalaryResults(salaryData, totalRevenue, hostessData = { eventsCount: 0, totalRevenue: 0, details: [] }, profitData = { totalAdminSalaries: 0, hostessSalary: 0, totalOtherExpenses: 0, totalExpenses: 0, netProfit: 0 }) {
+    function renderSalaryResults(salaryData, totalRevenue, hostessData = { eventsCount: 0, totalRevenue: 0, details: [] }, profitData = { totalAdminSalaries: 0, adminSalariesPaid: 0, adminSalariesPaidCash: 0, adminSalariesPaidTransfer: 0, adminSalaryPayments: [], hostessSalary: 0, totalOtherExpenses: 0, totalExpenses: 0, netProfit: 0 }) {
       console.log('renderSalaryResults called with data:', salaryData, 'totalRevenue:', totalRevenue, 'hostessData:', hostessData, 'profitData:', profitData);
       salaryResults.innerHTML = ''; // Очищаем предыдущие результаты
       
@@ -5426,11 +5688,29 @@
             <p class="text-sm font-medium text-gray-700 mb-3">Расходы:</p>
             <div class="space-y-2 ml-4">
               <div class="flex items-center justify-between">
-                <span class="text-sm text-gray-600">Зарплаты администраторов</span>
-                <span class="text-sm font-semibold text-gray-800">${profitData.totalAdminSalaries.toLocaleString('ru-RU', { maximumFractionDigits: 0 })} ₽</span>
+                <span class="text-sm text-gray-600">Зарплаты админов <span class="text-xs text-gray-400">(начислено)</span></span>
+                <span class="text-sm font-semibold text-gray-800">${(profitData.totalAdminSalaries || 0).toLocaleString('ru-RU', { maximumFractionDigits: 0 })} ₽</span>
               </div>
-              ${profitData.hostessSalary > 0 ? `
               <div class="flex items-center justify-between">
+                <span class="text-sm text-gray-600">Выплачено через «Расходы»</span>
+                <span class="text-sm font-semibold text-emerald-700">${(profitData.adminSalariesPaid || 0).toLocaleString('ru-RU', { maximumFractionDigits: 0 })} ₽</span>
+              </div>
+              ${(profitData.adminSalariesPaid || 0) > 0 ? `
+              <p class="text-xs text-gray-500 ml-0">Нал ${(profitData.adminSalariesPaidCash || 0).toLocaleString('ru-RU')} ₽ · перевод ${(profitData.adminSalariesPaidTransfer || 0).toLocaleString('ru-RU')} ₽. В «Всего расходов» не дублируем — там только начисление.</p>
+              <div class="mt-1 space-y-1">
+                ${(profitData.adminSalaryPayments || []).map(p => {
+                  const method = p.paymentMethod === 'transfer' ? 'перевод' : 'нал';
+                  const when = p.date && !isNaN(p.date?.getTime?.()) ? p.date.toLocaleDateString('ru-RU') : '';
+                  const who = p.paidByNote ? ` · ${p.paidByNote}` : '';
+                  const week = p.paidWeekKey ? ` · нед. ${p.paidWeekKey}` : '';
+                  return `<div class="text-xs text-gray-600 flex justify-between gap-2"><span>${p.adminName} · ${method}${who}${week}${when ? ' · ' + when : ''}</span><span class="font-medium whitespace-nowrap">${Number(p.amount || 0).toLocaleString('ru-RU')} ₽</span></div>`;
+                }).join('')}
+              </div>
+              ` : `
+              <p class="text-xs text-gray-400">Выплат в расходах за месяц пока нет (категория «Зарплата админов»).</p>
+              `}
+              ${profitData.hostessSalary > 0 ? `
+              <div class="flex items-center justify-between pt-1">
                 <span class="text-sm text-gray-600">Зарплата ведущей</span>
                 <span class="text-sm font-semibold text-gray-800">${profitData.hostessSalary.toLocaleString('ru-RU', { maximumFractionDigits: 0 })} ₽</span>
               </div>
@@ -5443,7 +5723,7 @@
               ` : ''}
             </div>
             <div class="mt-3 pt-3 border-t border-gray-200 flex items-center justify-between">
-              <span class="text-sm font-medium text-gray-700">Всего расходов</span>
+              <span class="text-sm font-medium text-gray-700">Всего расходов <span class="text-xs text-gray-400">(начисление)</span></span>
               <span class="text-lg font-bold text-red-600">-${profitData.totalExpenses.toLocaleString('ru-RU', { maximumFractionDigits: 0 })} ₽</span>
             </div>
           </div>
@@ -6417,316 +6697,240 @@
     }
 
 
+    // === Payroll helpers (одна формула для Финансов и расхода «Зарплата админов») ===
+    // Окно выплаты: ЗАКРЫТАЯ предыдущая неделя пн–вс (= блок «Сегодня к выплате» в понедельник).
+    // Жёлтый блок «к выплате в следующий понедельник» — текущая неделя, для формы расхода не берём.
+    let lastWeeklyPayrollCache = null;
+
+    function computeDayRevenueParts(dayBookings) {
+      let dayRevenue = 0;
+      let birthdayRevenue = 0;
+      let hostessRevenue = 0;
+      let otherServicesRevenue = 0;
+
+      (dayBookings || []).forEach(booking => {
+        let bookingTotalAmount = 0;
+        const duration = parseFloat(booking.duration) || 0;
+        const isBirthdayService =
+          (booking.selectedServices && Array.isArray(booking.selectedServices) &&
+            booking.selectedServices.includes('birthday')) ||
+          booking.serviceType === 'birthday';
+
+        if (booking.selectedServices && Array.isArray(booking.selectedServices)) {
+          booking.selectedServices.forEach(service => {
+            if (service === 'birthday') {
+              const fullHours = Math.floor(duration);
+              const hasHalfHour = duration % 1 !== 0;
+              let birthdayTotal = 0;
+              for (let hour = 1; hour <= fullHours; hour++) {
+                const hourPrice = servicePrices.birthday[hour] || servicePrices.birthday[4] || 3000;
+                birthdayTotal += hourPrice;
+              }
+              if (hasHalfHour) {
+                if (fullHours === 0) { birthdayTotal += 2000; }
+                else if (fullHours === 1) { birthdayTotal += 2000; }
+                else { birthdayTotal += (servicePrices.birthday[3] || 3000) / 2; }
+              }
+              bookingTotalAmount += birthdayTotal;
+            } else if (service === 'hostess') {
+              bookingTotalAmount += servicePrices.hostess;
+              hostessRevenue += servicePrices.hostess;
+            } else {
+              const price = servicePrices[service] || 0;
+              bookingTotalAmount += price * duration;
+            }
+          });
+        } else if (booking.serviceType) {
+          if (booking.serviceType === 'birthday') {
+            const hours = Math.min(Math.max(Math.ceil(duration), 1), 12);
+            bookingTotalAmount = servicePrices.birthday[hours] || servicePrices.birthday[4];
+          } else if (duration === 0.5 && servicePriceHalfHour[booking.serviceType]) {
+            bookingTotalAmount = servicePriceHalfHour[booking.serviceType] || 0;
+          } else {
+            const pricePerHour = servicePrices[booking.serviceType] || 0;
+            bookingTotalAmount = pricePerHour * duration;
+          }
+        }
+
+        const discountPercent = booking.discountPercent || 0;
+        const discountAmount = booking.discountAmount || 0;
+        let finalBookingAmount = bookingTotalAmount;
+        if (discountPercent > 0) {
+          finalBookingAmount = bookingTotalAmount * (1 - discountPercent / 100);
+        } else if (discountAmount > 0) {
+          finalBookingAmount = Math.max(0, bookingTotalAmount - discountAmount);
+        }
+
+        dayRevenue += finalBookingAmount;
+        if (isBirthdayService) {
+          birthdayRevenue += finalBookingAmount;
+        } else {
+          otherServicesRevenue += finalBookingAmount;
+        }
+      });
+
+      return { dayRevenue, birthdayRevenue, hostessRevenue, otherServicesRevenue };
+    }
+
+    function applyAssignmentPayroll(assignment, dayBookings, addToAdmin) {
+      const { dayRevenue, birthdayRevenue, hostessRevenue, otherServicesRevenue } =
+        computeDayRevenueParts(dayBookings);
+
+      if (assignment.mainAdminId) {
+        const basePay = 500;
+        const bonusPercent = assignment.helperAdminId ? 0.08 : 0.15;
+        let bonus;
+        if (birthdayRevenue > 0) {
+          bonus = (birthdayRevenue - hostessRevenue + otherServicesRevenue) * bonusPercent;
+        } else {
+          bonus = dayRevenue * bonusPercent;
+        }
+        addToAdmin(assignment.mainAdminId, basePay + bonus);
+      }
+
+      if (assignment.helperAdminId && assignment.helperHours) {
+        let actualHelperHours = 0;
+        (dayBookings || []).forEach(booking => {
+          const isBirthdayService =
+            (booking.selectedServices && Array.isArray(booking.selectedServices) &&
+              booking.selectedServices.includes('birthday')) ||
+            booking.serviceType === 'birthday';
+          if (isBirthdayService) {
+            actualHelperHours += parseFloat(booking.duration) || 0;
+          }
+        });
+        actualHelperHours = Math.round(actualHelperHours);
+        const hours = actualHelperHours > 0 ? actualHelperHours : parseInt(assignment.helperHours, 10) || 0;
+        const basePay = hours * 150;
+        const bonus = (birthdayRevenue - hostessRevenue) * 0.07;
+        addToAdmin(assignment.helperAdminId, basePay + bonus);
+      }
+    }
+
+    /** Суммы начислений по админам за диапазон дат YYYY-MM-DD (включительно). */
+    function computePayrollAmountsForRange(startStr, endStr) {
+      const totals = {};
+      admins.forEach(admin => { totals[admin.id] = 0; });
+
+      const rangeAssignments = adminAssignments.filter(a =>
+        typeof a.date === 'string' && a.date >= startStr && a.date <= endStr
+      );
+      const bookingsByDate = {};
+      bookings.forEach(booking => {
+        if (typeof booking.bookingDate === 'string' &&
+            booking.bookingDate >= startStr && booking.bookingDate <= endStr) {
+          if (!bookingsByDate[booking.bookingDate]) bookingsByDate[booking.bookingDate] = [];
+          bookingsByDate[booking.bookingDate].push(booking);
+        }
+      });
+
+      rangeAssignments.forEach(assignment => {
+        applyAssignmentPayroll(
+          assignment,
+          bookingsByDate[assignment.date] || [],
+          (adminId, amount) => {
+            if (totals[adminId] == null) totals[adminId] = 0;
+            totals[adminId] += amount;
+          }
+        );
+      });
+      return totals;
+    }
+
+    /**
+     * База для выплаты зарплаты в Расходах:
+     * закрытая предыдущая неделя (пн–вс) — то же, что «Сегодня к выплате» в понедельник.
+     */
+    function getAdminSalaryPaymentBasis() {
+      const today = new Date();
+      const currentWeek = getWeekRange(today);
+      const previousWeek = getPreviousWeekRange(today);
+      const weekStartStr = formatDateSafe(previousWeek.start);
+      const weekEndStr = formatDateSafe(previousWeek.end);
+      const amounts = computePayrollAmountsForRange(weekStartStr, weekEndStr);
+      const byAdmin = {};
+      admins.forEach(admin => {
+        byAdmin[admin.id] = {
+          id: admin.id,
+          name: admin.name,
+          amount: amounts[admin.id] || 0
+        };
+      });
+      return {
+        window: 'closed_previous_week',
+        windowLabel: 'Закрытая неделя (как «Сегодня к выплате»)',
+        paidWeekKey: weekStartStr,
+        weekStart: weekStartStr,
+        weekEnd: weekEndStr,
+        weekStartDate: previousWeek.start,
+        weekEndDate: previousWeek.end,
+        byAdmin,
+        currentWeekStart: formatDateSafe(currentWeek.start),
+        currentWeekEnd: formatDateSafe(currentWeek.end)
+      };
+    }
+    window.getAdminSalaryPaymentBasis = getAdminSalaryPaymentBasis;
+
+    async function ensurePayrollDataForSalaryExpense() {
+      await fetchAdminsOnce(false);
+      await fetchAdminAssignmentsOnce(false);
+      const basis = getAdminSalaryPaymentBasis();
+      const hasRangeBookings = bookings.some(b =>
+        typeof b.bookingDate === 'string' &&
+        b.bookingDate >= basis.weekStart && b.bookingDate <= basis.weekEnd
+      );
+      if (!hasRangeBookings) {
+        try {
+          const q = query(
+            collection(db, 'bookings'),
+            where('bookingDate', '>=', basis.weekStart),
+            where('bookingDate', '<=', basis.weekEnd)
+          );
+          const snap = await getDocs(q);
+          const ids = new Set(bookings.map(b => b.id));
+          snap.docs.forEach(docSnap => {
+            if (!ids.has(docSnap.id)) {
+              bookings.push({ id: docSnap.id, ...docSnap.data() });
+            }
+          });
+          console.log('[quota] bookings getDocs payroll week:', snap.size);
+        } catch (error) {
+          console.error('Не удалось подгрузить записи для зарплаты:', error);
+        }
+      }
+      calculateWeeklyPayroll();
+      return getAdminSalaryPaymentBasis();
+    }
+    window.ensurePayrollDataForSalaryExpense = ensurePayrollDataForSalaryExpense;
+
     // === Расчет Зарплаты за Текущую и Прошлую Неделю ===
     function calculateWeeklyPayroll() {
         const today = new Date();
-        const isMonday = today.getDay() === 1;
         const currentWeek = getWeekRange(today);
-        
-        // Получаем диапазон для текущей недели
         const weekStartStr = formatDateSafe(currentWeek.start);
         const weekEndStr = formatDateSafe(currentWeek.end);
-
-        // Получаем диапазон для прошлой недели
-        const previousWeek = {
-            start: new Date(currentWeek.start),
-            end: new Date(currentWeek.start)
-        };
-        previousWeek.start.setDate(previousWeek.start.getDate() - 7);
-        previousWeek.end.setDate(previousWeek.end.getDate() - 1);
+        const previousWeek = getPreviousWeekRange(today);
         const prevWeekStartStr = formatDateSafe(previousWeek.start);
         const prevWeekEndStr = formatDateSafe(previousWeek.end);
 
-        // Создаем объект для хранения данных по зарплате
-        const weeklyPayrollData = {}; // { adminId: { name: 'Name', total: 0, previousWeekTotal: 0 } }
+        const currentTotals = computePayrollAmountsForRange(weekStartStr, weekEndStr);
+        const previousTotals = computePayrollAmountsForRange(prevWeekStartStr, prevWeekEndStr);
 
-        // 1. Инициализация данных
+        const weeklyPayrollData = {};
         admins.forEach(admin => {
-            weeklyPayrollData[admin.id] = { 
-                name: admin.name, 
-                total: 0,
-                previousWeekTotal: 0
+            weeklyPayrollData[admin.id] = {
+                name: admin.name,
+                total: currentTotals[admin.id] || 0,
+                previousWeekTotal: previousTotals[admin.id] || 0
             };
         });
 
-        // 2. Фильтруем назначения и бронирования за текущую и прошлую недели
-        const weekAssignments = adminAssignments.filter(a =>
-            typeof a.date === 'string' && a.date >= weekStartStr && a.date <= weekEndStr
-        );
-
-        const prevWeekAssignments = isMonday ? adminAssignments.filter(a =>
-            typeof a.date === 'string' && a.date >= prevWeekStartStr && a.date <= prevWeekEndStr
-        ) : [];
-
-        const weekBookingsByDate = {};
-        const prevWeekBookingsByDate = {};
-        
-        bookings.forEach(booking => {
-            if (typeof booking.bookingDate === 'string') {
-                // Для текущей недели
-                if (booking.bookingDate >= weekStartStr && booking.bookingDate <= weekEndStr) {
-                    const dateStr = booking.bookingDate;
-                    if (!weekBookingsByDate[dateStr]) {
-                        weekBookingsByDate[dateStr] = [];
-                    }
-                    weekBookingsByDate[dateStr].push(booking);
-                }
-                
-                // Для прошлой недели (только если сегодня понедельник)
-                if (isMonday && booking.bookingDate >= prevWeekStartStr && booking.bookingDate <= prevWeekEndStr) {
-                const dateStr = booking.bookingDate;
-                if (!prevWeekBookingsByDate[dateStr]) {
-                    prevWeekBookingsByDate[dateStr] = [];
-                }
-                prevWeekBookingsByDate[dateStr].push(booking);
-                }
-             }
-        });
-
-         // 3. Расчет ЗП за текущую неделю
-         weekAssignments.forEach(assignment => {
-            const dateStr = assignment.date;
-            const dayBookings = weekBookingsByDate[dateStr] || [];
-            let dayRevenue = 0; // Итоговая выручка дня ПОСЛЕ скидок
-            let birthdayRevenue = 0; // Выручка только от ДР
-            let hostessRevenue = 0; // Выручка от услуги ведущей
-            let otherServicesRevenue = 0; // Выручка от других услуг
-
-            // Расчет выручки дня
-            dayBookings.forEach(booking => {
-                 let bookingTotalAmount = 0; // Сумма до скидки
-                 const duration = parseFloat(booking.duration) || 0;
-
-                 // Определяем, является ли услуга "Арендой ДР"
-                 const isBirthdayService = 
-                     (booking.selectedServices && Array.isArray(booking.selectedServices) && 
-                      booking.selectedServices.includes('birthday')) || 
-                     booking.serviceType === 'birthday';
-
-                 // Используем selectedServices для расчета суммы ДО скидки
-                 if (booking.selectedServices && Array.isArray(booking.selectedServices)) {
-                     booking.selectedServices.forEach(service => {
-                         if (service === 'birthday') {
-                             // Накопительный расчет для ДР
-                             const fullHours = Math.floor(duration);
-                             const hasHalfHour = duration % 1 !== 0;
-                             let birthdayTotal = 0;
-                             for (let hour = 1; hour <= fullHours; hour++) {
-                                 const hourPrice = servicePrices.birthday[hour] || servicePrices.birthday[4] || 3000;
-                                 birthdayTotal += hourPrice;
-                             }
-                             if (hasHalfHour) {
-                                 if (fullHours === 0) { birthdayTotal += 2000; }
-                                 else if (fullHours === 1) { birthdayTotal += 2000; }
-                                 else { birthdayTotal += (servicePrices.birthday[3] || 3000) / 2; }
-                             }
-                             bookingTotalAmount += birthdayTotal;
-                         } else if (service === 'hostess') {
-                           // Фиксированная стоимость услуги "Ведущая" не зависит от длительности
-                           bookingTotalAmount += servicePrices.hostess;
-                           hostessRevenue += servicePrices.hostess;
-                         } else {
-                             const price = servicePrices[service] || 0;
-                             bookingTotalAmount += price * duration;
-                         }
-                     });
-                 } else if (booking.serviceType) { // Обратная совместимость со старым полем
-                      // Логика расчета суммы ДО скидки по старому полю serviceType
-                      // ... (логика расчета bookingRevenue по serviceType остается той же, но присваиваем в bookingTotalAmount) ...
-                       console.warn('Using legacy serviceType for weekly payroll calculation (calculating pre-discount amount)', booking);
-                       if (booking.serviceType === 'birthday') {
-                           const hours = Math.min(Math.max(Math.ceil(duration), 1), 12);
-                           bookingTotalAmount = servicePrices.birthday[hours] || servicePrices.birthday[4];
-                       } else if (duration === 0.5 && servicePriceHalfHour[booking.serviceType]) {
-                           bookingTotalAmount = servicePriceHalfHour[booking.serviceType] || 0;
-                       } else {
-                           const pricePerHour = servicePrices[booking.serviceType] || 0;
-                           bookingTotalAmount = pricePerHour * duration;
-                       }
-                 }
-
-                 // Рассчитываем итоговую стоимость бронирования с учетом скидки
-                 const discountPercent = booking.discountPercent || 0;
-                 const discountAmount = booking.discountAmount || 0;
-                 let finalBookingAmount = bookingTotalAmount; // Итоговая стоимость этого бронирования
-                 if (discountPercent > 0) {
-                   finalBookingAmount = bookingTotalAmount * (1 - discountPercent / 100);
-                 } else if (discountAmount > 0) {
-                   finalBookingAmount = Math.max(0, bookingTotalAmount - discountAmount);
-                 }
-
-                 dayRevenue += finalBookingAmount; // Добавляем к выручке дня ИТОГОВУЮ сумму бронирования
-                 
-                 // Распределяем выручку по категориям
-                 if (isBirthdayService) {
-                     birthdayRevenue += finalBookingAmount;
-              } else {
-                     otherServicesRevenue += finalBookingAmount;
-                 }
-            });
-
-            // Начисление основному администратору
-            if (assignment.mainAdminId && weeklyPayrollData[assignment.mainAdminId]) {
-                const basePay = 500;
-                const bonusPercent = assignment.helperAdminId ? 0.08 : 0.15;
-                let bonus;
-                
-                if (birthdayRevenue > 0) {
-                    // Если был День Рождения, считаем бонус от (выручки ДР минус ведущая) + выручка от других услуг
-                    const birthdayBonusRevenue = birthdayRevenue - hostessRevenue;
-                    bonus = (birthdayBonusRevenue + otherServicesRevenue) * bonusPercent;
-                } else {
-                    // Если не было Дня Рождения, считаем бонус от всей выручки за день
-                    bonus = dayRevenue * bonusPercent;
-                }
-                
-                const total = basePay + bonus;
-                weeklyPayrollData[assignment.mainAdminId].total += total;
-            }
-
-            // Начисление помощнику
-            if (assignment.helperAdminId && weeklyPayrollData[assignment.helperAdminId] && assignment.helperHours) {
-                // Рассчитываем фактические часы помощника
-                let actualHelperHours = 0;
-                
-                (dayBookings || []).forEach(booking => {
-                    // Проверяем, является ли услуга "Арендой ДР"
-                    const isBirthdayService = 
-                        (booking.selectedServices && Array.isArray(booking.selectedServices) && 
-                         booking.selectedServices.includes('birthday')) || 
-                        booking.serviceType === 'birthday';
-                    
-                    if (isBirthdayService) {
-                        // Считаем фактические часы помощника
-                        const duration = parseFloat(booking.duration) || 0;
-                        actualHelperHours += duration;
-                    }
-                });
-                
-                actualHelperHours = Math.round(actualHelperHours);
-                const hours = actualHelperHours > 0 ? actualHelperHours : parseInt(assignment.helperHours);
-                const basePay = hours * 150;
-                const bonusPercent = 0.07;
-                const bonusRevenue = birthdayRevenue - hostessRevenue;
-                const bonus = bonusRevenue * bonusPercent;
-                weeklyPayrollData[assignment.helperAdminId].total += basePay + bonus;
-            }
-         });
-                        
-         // 4. Расчет ЗП за прошлую неделю (если сегодня понедельник)
-         if (isMonday) {
-             prevWeekAssignments.forEach(assignment => {
-                 const dateStr = assignment.date;
-                 const dayBookings = prevWeekBookingsByDate[dateStr] || [];
-                 let dayRevenue = 0;
-                 let birthdayRevenue = 0;
-                 let hostessRevenue = 0;
-                 let otherServicesRevenue = 0;
-
-                 // Расчет выручки дня
-                 dayBookings.forEach(booking => {
-                        let bookingTotalAmount = 0;
-                     const duration = parseFloat(booking.duration) || 0;
-                     const isBirthdayService = 
-                         (booking.selectedServices && Array.isArray(booking.selectedServices) && 
-                          booking.selectedServices.includes('birthday')) || 
-                         booking.serviceType === 'birthday';
-
-                     if (booking.selectedServices && Array.isArray(booking.selectedServices)) {
-                         booking.selectedServices.forEach(service => {
-                             if (service === 'birthday') {
-                            const fullHours = Math.floor(duration);
-                            const hasHalfHour = duration % 1 !== 0;
-                            let birthdayTotal = 0;
-                            for (let hour = 1; hour <= fullHours; hour++) {
-                                const hourPrice = servicePrices.birthday[hour] || servicePrices.birthday[4] || 3000;
-                                birthdayTotal += hourPrice;
-                            }
-                            if (hasHalfHour) {
-                                if (fullHours === 0) { birthdayTotal += 2000; }
-                                else if (fullHours === 1) { birthdayTotal += 2000; }
-                                else { birthdayTotal += (servicePrices.birthday[3] || 3000) / 2; }
-                            }
-                                 bookingTotalAmount += birthdayTotal;
-                             } else if (service === 'hostess') {
-                                 bookingTotalAmount += servicePrices.hostess;
-                                 hostessRevenue += servicePrices.hostess;
-                             } else {
-                                 const price = servicePrices[service] || 0;
-                                 bookingTotalAmount += price * duration;
-                             }
-                         });
-                     } else if (booking.serviceType) {
-                         if (booking.serviceType === 'birthday') {
-                            const hours = Math.min(Math.max(Math.ceil(duration), 1), 12);
-                            bookingTotalAmount = servicePrices.birthday[hours] || servicePrices.birthday[4];
-                         } else if (duration === 0.5 && servicePriceHalfHour[booking.serviceType]) {
-                             bookingTotalAmount = servicePriceHalfHour[booking.serviceType] || 0;
-                         } else {
-                             const pricePerHour = servicePrices[booking.serviceType] || 0;
-                             bookingTotalAmount = pricePerHour * duration;
-                         }
-                        }
-                        
-                     // Применяем скидки
-                        const discountPercent = booking.discountPercent || 0;
-                        const discountAmount = booking.discountAmount || 0;
-                        let finalBookingAmount = bookingTotalAmount;
-                        if (discountPercent > 0) {
-                            finalBookingAmount = bookingTotalAmount * (1 - discountPercent / 100);
-                        } else if (discountAmount > 0) {
-                            finalBookingAmount = Math.max(0, bookingTotalAmount - discountAmount);
-                        }
-                        
-                     dayRevenue += finalBookingAmount;
-                     if (isBirthdayService) {
-                        birthdayRevenue += finalBookingAmount;
-                     } else {
-                         otherServicesRevenue += finalBookingAmount;
-                     }
-                 });
-                
-                 // Начисление основному администратору за прошлую неделю
-                 if (assignment.mainAdminId && weeklyPayrollData[assignment.mainAdminId]) {
-                     const basePay = 500;
-                     const bonusPercent = assignment.helperAdminId ? 0.08 : 0.15;
-                     let bonus;
-                     
-                     if (birthdayRevenue > 0) {
-                         const birthdayBonusRevenue = birthdayRevenue - hostessRevenue;
-                         bonus = (birthdayBonusRevenue + otherServicesRevenue) * bonusPercent;
-                     } else {
-                         bonus = dayRevenue * bonusPercent;
-                     }
-                     
-                     weeklyPayrollData[assignment.mainAdminId].previousWeekTotal += basePay + bonus;
-                 }
-
-                 // Начисление помощнику за прошлую неделю
-                 if (assignment.helperAdminId && weeklyPayrollData[assignment.helperAdminId] && assignment.helperHours) {
-                     let actualHelperHours = 0;
-                     dayBookings.forEach(booking => {
-                         const isBirthdayService = 
-                             (booking.selectedServices && Array.isArray(booking.selectedServices) && 
-                              booking.selectedServices.includes('birthday')) || 
-                             booking.serviceType === 'birthday';
-                         
-                         if (isBirthdayService) {
-                             const duration = parseFloat(booking.duration) || 0;
-                             actualHelperHours += duration;
-                         }
-                     });
-                     
-                     actualHelperHours = Math.round(actualHelperHours);
-                     const hours = actualHelperHours > 0 ? actualHelperHours : parseInt(assignment.helperHours);
-                     const basePay = hours * 150;
-                     const bonusPercent = 0.07;
-                     const bonusRevenue = birthdayRevenue - hostessRevenue;
-                     const bonus = bonusRevenue * bonusPercent;
-                     weeklyPayrollData[assignment.helperAdminId].previousWeekTotal += basePay + bonus;
-            }
-         });
-         }
+        lastWeeklyPayrollCache = {
+            computedAt: Date.now(),
+            currentWeek: { start: weekStartStr, end: weekEndStr },
+            previousWeek: { start: prevWeekStartStr, end: prevWeekEndStr },
+            data: weeklyPayrollData
+        };
 
         renderWeeklyPayroll(weeklyPayrollData, currentWeek);
     }
@@ -7693,18 +7897,7 @@ function initExpensesHandlers() {
     refreshExpensesBtn.addEventListener('click', () => fetchExpensesOnce(true));
   }
 
-  if (addExpenseBtn) {
-    addExpenseBtn.addEventListener('click', () => {
-      const modal = document.getElementById('addExpenseModal');
-      const dateInput = document.querySelector('#addExpenseForm [name="date"]');
-
-      if (modal && dateInput) {
-        modal.classList.remove('hidden');
-        document.getElementById('addExpenseForm').reset();
-        dateInput.valueAsDate = new Date();
-      }
-    });
-  }
+  // addExpenseBtn: openAddExpenseModal() через onclick в разметке
 }
 
 // Инициализация модуля расходов при загрузке страницы
@@ -7723,6 +7916,7 @@ function renderExpenses() {
     consumables: 'bg-green-100 text-green-800',
     equipment: 'bg-purple-100 text-purple-800',
     food: 'bg-yellow-100 text-yellow-800',
+    admin_salary: 'bg-emerald-100 text-emerald-800',
     other: 'bg-gray-100 text-gray-800'
   };
   
@@ -7731,6 +7925,7 @@ function renderExpenses() {
     consumables: 'Расходные материалы',
     equipment: 'Оборудование',
     food: 'Продукты',
+    admin_salary: 'Зарплата админов',
     other: 'Прочее'
   };
   
@@ -7739,6 +7934,10 @@ function renderExpenses() {
     card.className = 'expense-card bg-white border rounded-lg p-4 flex justify-between items-center mb-3 hover:shadow-md transition-shadow';
     
     const date = expense.date instanceof Date ? expense.date : new Date(expense.date);
+    const methodRu = expense.paymentMethod === 'transfer' ? 'перевод' : (expense.paymentMethod === 'cash' ? 'нал' : '');
+    const salaryMeta = expense.category === 'admin_salary'
+      ? `<p class="text-xs text-gray-500 mt-1">${expense.adminName || ''}${methodRu ? ' · ' + methodRu : ''}${expense.paidByNote ? ' · заплатил(а) ' + expense.paidByNote : ''}${expense.paidWeekKey ? ' · неделя ' + expense.paidWeekKey : ''}</p>`
+      : '';
     
     card.innerHTML = `
       <div class="flex-1">
@@ -7748,10 +7947,11 @@ function renderExpenses() {
           </span>
           <span class="text-gray-500 text-sm ml-2">${date.toLocaleDateString('ru-RU')}</span>
         </div>
-        <p class="text-gray-800">${expense.description}</p>
+        <p class="text-gray-800">${expense.description || ''}</p>
+        ${salaryMeta}
       </div>
       <div class="flex items-center">
-        <span class="text-lg font-semibold mr-4">${expense.amount.toLocaleString('ru-RU')} ₽</span>
+        <span class="text-lg font-semibold mr-4">${Number(expense.amount || 0).toLocaleString('ru-RU')} ₽</span>
         <button 
           onclick="deleteExpense('${expense.id}')" 
           class="text-red-600 hover:text-red-800 transition-colors p-2 rounded-full hover:bg-red-50"
@@ -7802,6 +8002,7 @@ function updateStatistics() {
         consumables: 'Расходные материалы',
         equipment: 'Оборудование',
         food: 'Продукты',
+        admin_salary: 'Зарплата админов',
         other: 'Прочее'
       };
 

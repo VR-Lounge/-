@@ -1,0 +1,40 @@
+{
+  "categories": [
+    {
+      "id": "utilities",
+      "name": "Коммунальные услуги",
+      "description": "ЖКХ, электричество, вода и т.д.",
+      "icon": "home"
+    },
+    {
+      "id": "consumables",
+      "name": "Расходные материалы",
+      "description": "Чистящие средства, туалетная бумага, протирочные материалы",
+      "icon": "cleaning"
+    },
+    {
+      "id": "equipment",
+      "name": "Оборудование",
+      "description": "Ремонт и обслуживание VR оборудования",
+      "icon": "devices"
+    },
+    {
+      "id": "food",
+      "name": "Продукты",
+      "description": "Чай, кофе, сахар и другие продукты",
+      "icon": "restaurant"
+    },
+    {
+      "id": "admin_salary",
+      "name": "Зарплата админов",
+      "description": "Выплата зарплаты администраторам (закрытая неделя = «Сегодня к выплате»)",
+      "icon": "payments"
+    },
+    {
+      "id": "other",
+      "name": "Прочее",
+      "description": "Другие расходы",
+      "icon": "more"
+    }
+  ]
+}
