@@ -1066,88 +1066,85 @@
               <i class="fas fa-gift mr-2"></i>Подарочные карты
             </a>
           </nav>
+          <p class="text-[11px] text-amber-800/80 mt-1 leading-snug">Spark: держите <strong>одну</strong> вкладку CRM; лишние вкладки сжигают дневные 50k reads.</p>
       </div>
     </div>
   </header>
 
   <script>
-    // Функции для переключения разделов
-    window.showBookingsSection = function() {
+    // Переключение разделов + сигнал модулю Firebase (Spark: одна активная секция)
+    function crmShowOnlySection(sectionId) {
       document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
-      document.getElementById('bookingsSection').classList.remove('hidden');
+      const el = document.getElementById(sectionId);
+      if (el) el.classList.remove('hidden');
       document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
-      document.querySelector('.nav-link[onclick*="showBookingsSection"]').classList.add('active');
+    }
+
+    window.showBookingsSection = function() {
+      crmShowOnlySection('bookingsSection');
+      const link = document.querySelector('.nav-link[onclick*="showBookingsSection"]');
+      if (link) link.classList.add('active');
+      if (typeof window.setActiveCrmSection === 'function') window.setActiveCrmSection('bookings');
       return false;
     }
 
     window.showAdminScheduleSection = function() {
-      document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
-      document.getElementById('adminScheduleSection').classList.remove('hidden');
-      document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
-      document.querySelector('.nav-link[onclick*="showAdminScheduleSection"]').classList.add('active');
+      crmShowOnlySection('adminScheduleSection');
+      const link = document.querySelector('.nav-link[onclick*="showAdminScheduleSection"]');
+      if (link) link.classList.add('active');
+      if (typeof window.setActiveCrmSection === 'function') window.setActiveCrmSection('adminSchedule');
       return false;
     }
 
     window.showSalarySection = function() {
-      document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
-      document.getElementById('salarySection').classList.remove('hidden');
-      document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
-      document.querySelector('.nav-link[onclick*="showSalarySection"]').classList.add('active');
+      crmShowOnlySection('salarySection');
+      const link = document.querySelector('.nav-link[onclick*="showSalarySection"]');
+      if (link) link.classList.add('active');
+      if (typeof window.setActiveCrmSection === 'function') window.setActiveCrmSection('salary');
       return false;
     }
 
     window.showServicesSection = function() {
-      document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
-      document.getElementById('servicesSection').classList.remove('hidden');
-      document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
-      document.querySelector('.nav-link[onclick*="showServicesSection"]').classList.add('active');
+      crmShowOnlySection('servicesSection');
+      const link = document.querySelector('.nav-link[onclick*="showServicesSection"]');
+      if (link) link.classList.add('active');
+      if (typeof window.setActiveCrmSection === 'function') window.setActiveCrmSection('services');
       return false;
     }
 
     window.showWidgetsSection = function() {
-      document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
-      document.getElementById('widgetsSection').classList.remove('hidden');
-      document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
-      document.querySelector('.nav-link[onclick*="showWidgetsSection"]').classList.add('active');
-      initWidgets();
+      crmShowOnlySection('widgetsSection');
+      const link = document.querySelector('.nav-link[onclick*="showWidgetsSection"]');
+      if (link) link.classList.add('active');
+      if (typeof window.setActiveCrmSection === 'function') window.setActiveCrmSection('widgets');
+      if (typeof initWidgets === 'function') initWidgets();
       return false;
     }
 
     window.showExpensesSection = function() {
-      document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
-      document.getElementById('expensesSection').classList.remove('hidden');
-      document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
+      crmShowOnlySection('expensesSection');
       const expensesLink = document.getElementById('expensesNavLink');
-      if (expensesLink) {
-        expensesLink.classList.add('active');
-      }
-      // Загрузка данных осуществляется через onAuthStateChanged внутри модуля
+      if (expensesLink) expensesLink.classList.add('active');
+      if (typeof window.setActiveCrmSection === 'function') window.setActiveCrmSection('expenses');
       return false;
     }
 
     window.showClientsSection = function() {
-      document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
-      document.getElementById('clientsSection').classList.remove('hidden');
-      document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
+      crmShowOnlySection('clientsSection');
       const clientsLink = document.getElementById('clientsNavLink');
-      if (clientsLink) {
-        clientsLink.classList.add('active');
-      }
-      // Загрузка данных клиентов будет происходить через onAuthStateChanged
+      if (clientsLink) clientsLink.classList.add('active');
+      if (typeof window.setActiveCrmSection === 'function') window.setActiveCrmSection('clients');
       return false;
     }
 
     window.showGiftCardsSection = function() {
-      document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
-      const giftSection = document.getElementById('giftCardsSection');
-      if (giftSection) giftSection.classList.remove('hidden');
-      document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
+      crmShowOnlySection('giftCardsSection');
       const giftLink = document.getElementById('giftCardsNavLink');
       if (giftLink) giftLink.classList.add('active');
+      if (typeof window.setActiveCrmSection === 'function') window.setActiveCrmSection('giftCards');
       return false;
     }
 
-    // Инициализация активного раздела при загрузке страницы
     document.addEventListener('DOMContentLoaded', () => {
       showBookingsSection();
     });
@@ -2195,14 +2192,20 @@
 
   <!-- === СЕКЦИЯ УЧЁТА РАСХОДОВ (только для админов) === -->
   <section id="expensesSection" class="hidden max-w-3xl mx-auto my-8 bg-white rounded-2xl shadow-lg p-6">
-  <div class="flex items-center justify-between mb-4">
+  <div class="flex items-center justify-between mb-4 gap-3 flex-wrap">
     <h2 class="text-2xl font-bold text-gray-900 flex items-center">
       <i class="fas fa-receipt mr-2 text-blue-500"></i>Учёт расходов
     </h2>
-    <button id="addExpenseBtn" onclick="document.getElementById('addExpenseModal').classList.remove('hidden')" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-semibold flex items-center">
-      <i class="fa-solid fa-plus mr-2"></i>Добавить расход
-    </button>
+    <div class="flex items-center gap-2">
+      <button type="button" id="refreshExpensesBtn" class="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-2 rounded-lg font-medium flex items-center text-sm">
+        <i class="fa-solid fa-sync-alt mr-2"></i>Обновить
+      </button>
+      <button id="addExpenseBtn" onclick="document.getElementById('addExpenseModal').classList.remove('hidden')" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-semibold flex items-center">
+        <i class="fa-solid fa-plus mr-2"></i>Добавить расход
+      </button>
+    </div>
   </div>
+  <p id="expensesFetchHint" class="text-xs text-gray-500 mb-3">Список не слушает Firestore постоянно — нажмите «Обновить» после чужих правок (экономия Spark).</p>
   <div class="flex flex-wrap gap-4 mb-4">
     <div>
       <label for="categoryFilter" class="block text-sm text-gray-600 mb-1">Категория</label>
@@ -2235,12 +2238,17 @@
   <!-- === СЕКЦИЯ БАЗЫ КЛИЕНТОВ === -->
   <section id="clientsSection" class="hidden max-w-7xl mx-auto my-8">
     <div class="bg-white rounded-3xl shadow-lg p-6 border border-gray-200">
-      <div class="flex items-center justify-between mb-6">
+      <div class="flex items-center justify-between mb-6 gap-3 flex-wrap">
         <h2 class="text-2xl font-semibold text-gray-900 tracking-tight flex items-center">
           <i class="fas fa-users mr-3 text-blue-600"></i>База клиентов
         </h2>
-        <div class="text-sm text-gray-600">
-          Всего клиентов: <span id="clientsCount" class="font-semibold text-blue-600">0</span>
+        <div class="flex items-center gap-3">
+          <button type="button" id="refreshClientsBtn" class="inline-flex items-center px-3 py-1.5 rounded-xl border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <i class="fas fa-sync-alt mr-1.5"></i>Обновить
+          </button>
+          <div class="text-sm text-gray-600">
+            Всего клиентов: <span id="clientsCount" class="font-semibold text-blue-600">0</span>
+          </div>
         </div>
       </div>
 
@@ -2315,7 +2323,12 @@
         <h2 class="text-2xl font-semibold text-gray-900 tracking-tight flex items-center">
           <i class="fas fa-gift mr-3 text-blue-600"></i>Подарочные карты
         </h2>
-        <p data-gift-backend-hint class="hidden text-xs px-3 py-1 rounded-full"></p>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" data-gift-refresh class="inline-flex items-center px-3 py-1.5 rounded-xl border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <i class="fas fa-sync-alt mr-1.5"></i>Обновить
+          </button>
+          <p data-gift-backend-hint class="hidden text-xs px-3 py-1 rounded-full"></p>
+        </div>
       </div>
       <p class="text-sm text-gray-500 mb-6">Как работать: заявка приходит с сайта → вы принимаете оплату → выпускаете карту → при визите списываете сумму с баланса.</p>
       <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
@@ -2418,7 +2431,7 @@
 
   <!-- Firebase и основная логика приложения -->
   <script type="module">
-    import { initGiftCardsCrm } from './gift-cards.js?v=20261109-human';
+    import { initGiftCardsCrm } from './gift-cards.js?v=20261130-quota';
 
     // Функция обработки добавления расхода
     async function handleAddExpense(event) {
@@ -2443,7 +2456,9 @@
     await addDoc(collection(db, 'expenses'), expenseData);
     modal.classList.add('hidden');
     form.reset();
-    // Не нужно вызывать loadExpenses, так как слушатель автоматически обновит данные
+    if (typeof fetchExpensesOnce === 'function') {
+      await fetchExpensesOnce(true);
+    }
   } catch (error) {
     console.error('Ошибка при добавлении расхода:', error);
     alert('Произошла ошибка при сохранении расхода. Пожалуйста, попробуйте позже.');
@@ -2573,12 +2588,214 @@
     let adminAssignments = []; // Список назначений
     let selectedServices = new Set(); // Множество выбранных услуг
     let salaryData = {}; // Глобальные данные о зарплате
+    let clientsData = []; // База клиентов (кэш; getDocs только при открытии секции)
 
     // Переменные для хранения функций отписки от слушателей Firestore
     let unsubscribeBookings = null;
-    let unsubscribeAdmins = null;
-    let unsubscribeAdminAssignments = null;
-    let unsubscribeExpenses = null; // Добавлено для расходов
+    let unsubscribeAdmins = null; // legacy; admins теперь getDocs (Spark)
+    let unsubscribeAdminAssignments = null; // legacy
+    let unsubscribeExpenses = null; // legacy; expenses теперь getDocs
+    let giftCardsApi = null;
+    let activeCrmSection = 'bookings';
+    let listenersPausedByVisibility = false;
+    let adminsLoadedAt = 0;
+    let adminAssignmentsLoadedAt = 0;
+    let clientsLoadedAt = 0;
+    let clientsLoadInFlight = null;
+    const ADMINS_CACHE_MS = 5 * 60 * 1000;
+    const CLIENTS_CACHE_MS = 5 * 60 * 1000;
+    const LIVE_BOOKINGS_SECTIONS = new Set(['bookings', 'adminSchedule', 'salary']);
+
+    function stopBookingsListener() {
+      if (unsubscribeBookings) {
+        unsubscribeBookings();
+        unsubscribeBookings = null;
+        console.log('[quota] bookings listener off');
+      }
+    }
+
+    function stopLegacyAdminListeners() {
+      if (unsubscribeAdmins) {
+        unsubscribeAdmins();
+        unsubscribeAdmins = null;
+      }
+      if (unsubscribeAdminAssignments) {
+        unsubscribeAdminAssignments();
+        unsubscribeAdminAssignments = null;
+      }
+    }
+
+    function stopExpensesListener() {
+      if (unsubscribeExpenses) {
+        unsubscribeExpenses();
+        unsubscribeExpenses = null;
+        console.log('[quota] expenses listener off');
+      }
+    }
+
+    function pauseAllRealtimeListeners(reason) {
+      stopBookingsListener();
+      stopLegacyAdminListeners();
+      stopExpensesListener();
+      if (giftCardsApi && typeof giftCardsApi.pause === 'function') {
+        giftCardsApi.pause();
+      }
+      listenersPausedByVisibility = true;
+      console.log('[quota] all realtime paused:', reason || 'manual');
+      window.__crmQuotaDebug = getCrmQuotaDebugState();
+    }
+
+    function getCrmQuotaDebugState() {
+      return {
+        activeCrmSection,
+        documentHidden: document.hidden,
+        listenersPausedByVisibility,
+        hasBookingsListener: !!unsubscribeBookings,
+        hasAdminsListener: !!unsubscribeAdmins,
+        hasAssignmentsListener: !!unsubscribeAdminAssignments,
+        hasExpensesListener: !!unsubscribeExpenses,
+        gift: giftCardsApi && giftCardsApi.getDebugState ? giftCardsApi.getDebugState() : null,
+        adminsCount: admins.length,
+        bookingsCount: bookings.length,
+        clientsCount: clientsData.length,
+        clientsLoadedAt,
+        adminsLoadedAt
+      };
+    }
+    window.getCrmQuotaDebugState = getCrmQuotaDebugState;
+
+    function applyBookingsSnapshot(snapshot) {
+      console.log('Bookings snapshot received:', snapshot.docs.length);
+      bookings = snapshot.docs.map(docSnap => ({
+        id: docSnap.id,
+        ...docSnap.data()
+      }));
+      renderCalendar();
+      renderBookingsList();
+      // Не дергаем getDocs(clients) на каждый snapshot — только локальная перерисовка, если секция открыта
+      if (activeCrmSection === 'clients' && clientsData.length > 0) {
+        applyClientsStatsLocal();
+        paintClientsTable();
+      }
+      if (isAdmin) {
+        calculateRevenueStats();
+        calculateWeeklyPayroll();
+        calculateSalaries();
+      }
+    }
+
+    function ensureBookingsListener() {
+      if (document.hidden || listenersPausedByVisibility) return;
+      if (!LIVE_BOOKINGS_SECTIONS.has(activeCrmSection)) {
+        stopBookingsListener();
+        return;
+      }
+      if (unsubscribeBookings) return;
+      console.log('[quota] bookings listener on for section:', activeCrmSection);
+      unsubscribeBookings = onSnapshot(
+        collection(db, "bookings"),
+        applyBookingsSnapshot,
+        (error) => {
+          console.error('Bookings listener error:', error);
+        }
+      );
+    }
+
+    async function fetchAdminsOnce(force = false) {
+      if (!isAdmin) return;
+      if (!force && adminsLoadedAt && Date.now() - adminsLoadedAt < ADMINS_CACHE_MS && admins.length) {
+        return;
+      }
+      try {
+        const snapshot = await getDocs(collection(db, "admins"));
+        admins = snapshot.docs.map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+        adminsLoadedAt = Date.now();
+        console.log('[quota] admins getDocs:', admins.length);
+        updateAdminSelects();
+        renderAdminsCalendar();
+        renderBookingsList();
+        calculateWeeklyPayroll();
+        calculateSalaries();
+      } catch (error) {
+        console.error("Error loading admins:", error);
+      }
+    }
+
+    async function fetchAdminAssignmentsOnce(force = false) {
+      if (!isAdmin) return;
+      if (!force && adminAssignmentsLoadedAt && Date.now() - adminAssignmentsLoadedAt < ADMINS_CACHE_MS && adminAssignments.length) {
+        return;
+      }
+      try {
+        const snapshot = await getDocs(collection(db, "adminAssignments"));
+        adminAssignments = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+        adminAssignmentsLoadedAt = Date.now();
+        console.log('[quota] adminAssignments getDocs:', adminAssignments.length);
+        renderAdminsCalendar();
+        renderBookingsList();
+        calculateWeeklyPayroll();
+        calculateSalaries();
+      } catch (error) {
+        console.error("Error loading adminAssignments:", error);
+      }
+    }
+
+    function syncListenersToSection(section) {
+      activeCrmSection = section || 'bookings';
+      window.__crmActiveSection = activeCrmSection;
+      if (document.hidden) {
+        pauseAllRealtimeListeners('document.hidden');
+        return;
+      }
+      listenersPausedByVisibility = false;
+
+      if (LIVE_BOOKINGS_SECTIONS.has(activeCrmSection)) {
+        ensureBookingsListener();
+      } else {
+        stopBookingsListener();
+      }
+
+      if (activeCrmSection === 'giftCards') {
+        if (giftCardsApi && typeof giftCardsApi.activate === 'function') {
+          giftCardsApi.activate({ force: false });
+        }
+      } else if (giftCardsApi && typeof giftCardsApi.pause === 'function') {
+        giftCardsApi.pause();
+      }
+
+      if (activeCrmSection === 'expenses' && isAdmin) {
+        fetchExpensesOnce(false);
+      } else {
+        stopExpensesListener();
+      }
+
+      if (activeCrmSection === 'clients') {
+        renderClientsDatabase({ force: false });
+      }
+
+      if (isAdmin && (activeCrmSection === 'adminSchedule' || activeCrmSection === 'salary' || activeCrmSection === 'bookings')) {
+        fetchAdminsOnce(false);
+        fetchAdminAssignmentsOnce(false);
+      }
+
+      window.__crmQuotaDebug = getCrmQuotaDebugState();
+      console.log('[quota] section sync:', activeCrmSection, getCrmQuotaDebugState());
+    }
+
+    window.setActiveCrmSection = function(section) {
+      syncListenersToSection(section);
+    };
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        pauseAllRealtimeListeners('visibilitychange→hidden');
+      } else {
+        listenersPausedByVisibility = false;
+        console.log('[quota] tab visible → resume for', activeCrmSection);
+        syncListenersToSection(activeCrmSection);
+      }
+    });
 
     // === Цены услуг ===
     const servicePrices = {
@@ -2739,103 +2956,22 @@
         return getWeekRange(d);
     }
 
-    // === Загрузка данных из Firebase ===
+    // === Загрузка данных из Firebase (Spark-safe) ===
     function loadData() {
-      console.log('loadData called. isAdmin:', isAdmin); // DEBUG
-
-      // Отписываемся от предыдущего слушателя bookings, если он был
-      if (unsubscribeBookings) {
-        unsubscribeBookings();
-        unsubscribeBookings = null;
-        console.log('Unsubscribed from bookings'); // DEBUG
+      console.log('loadData called. isAdmin:', isAdmin, 'section:', activeCrmSection);
+      stopLegacyAdminListeners();
+      stopExpensesListener();
+      if (!isAdmin) {
+        admins = [];
+        adminAssignments = [];
+        adminsLoadedAt = 0;
+        adminAssignmentsLoadedAt = 0;
+        updateAdminSelects();
+        renderAdminsCalendar();
+        renderRevenueStats(0, 0, 0);
+        renderWeeklyPayroll({}, null);
       }
-
-      // Загрузка бронирований клиентов (слушатель активен всегда)
-      unsubscribeBookings = onSnapshot(collection(db, "bookings"), (snapshot) => {
-        console.log('Bookings snapshot received:', snapshot.docs.length); // DEBUG
-      bookings = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-        renderCalendar(); // Обновляем календарь клиентов
-        renderBookingsList(); // Обновляем список записей
-        renderClientsDatabase(); // Обновляем базу клиентов
-        if (isAdmin) {
-            calculateRevenueStats(); // Рассчитать и отобразить выручку
-            calculateWeeklyPayroll(); // Рассчитать и отобразить ЗП за прошлую неделю
-            calculateSalaries(); // Пересчитываем месячную ЗП
-        }
-      });
-
-      // Загрузка администраторов (только для админа)
-      if (isAdmin) {
-          console.log('Attempting to load admins...'); // DEBUG
-          // Отписываемся от предыдущего слушателя admins, если он был
-          if (unsubscribeAdmins) {
-             unsubscribeAdmins();
-             unsubscribeAdmins = null;
-             console.log('Unsubscribed from admins'); // DEBUG
-          }
-          unsubscribeAdmins = onSnapshot(collection(db, "admins"), (snapshot) => {
-            console.log('Admins snapshot received:', snapshot.docs.length); // DEBUG
-            admins = snapshot.docs.map(doc => ({
-              id: doc.id,
-              ...doc.data()
-            })).sort((a, b) => a.name.localeCompare(b.name)); // Сортировка по имени
-             console.log('Admins loaded:', admins); // DEBUG
-            updateAdminSelects(); // Обновляем списки в модалке
-            renderAdminsCalendar(); // Обновляем календарь админов
-            renderBookingsList(); // <-- ДОБАВЛЕНО: Перерисовываем список записей
-            // Пересчитываем зарплаты, т.к. список админов мог обновиться
-            calculateWeeklyPayroll();
-            calculateSalaries();
-          }, (error) => {
-            console.error("Error loading admins:", error); // DEBUG
-          });
-
-          // Загрузка назначений администраторов (только для админа)
-          console.log('Attempting to load adminAssignments...'); // DEBUG
-           // Отписываемся от предыдущего слушателя adminAssignments, если он был
-          if (unsubscribeAdminAssignments) {
-             unsubscribeAdminAssignments();
-             unsubscribeAdminAssignments = null;
-             console.log('Unsubscribed from adminAssignments'); // DEBUG
-          }
-          unsubscribeAdminAssignments = onSnapshot(collection(db, "adminAssignments"), (snapshot) => {
-            console.log('AdminAssignments snapshot received:', snapshot.docs.length); // DEBUG
-            adminAssignments = snapshot.docs.map(doc => ({
-              id: doc.id, // Используем дату как ID
-        ...doc.data()
-      }));
-            renderAdminsCalendar(); // Обновляем календарь админов
-            renderBookingsList(); // <-- ДОБАВЛЕНО: Перерисовываем список записей
-             // Пересчитываем зарплаты, т.к. назначения могли обновиться
-            calculateWeeklyPayroll();
-            calculateSalaries();
-          }, (error) => {
-             console.error("Error loading adminAssignments:", error); // DEBUG
-             // Если ошибка прав доступа при загрузке, отписываемся, чтобы не повторялась
-             if (error.code === 'permission-denied' && unsubscribeAdminAssignments) {
-                 unsubscribeAdminAssignments();
-                 unsubscribeAdminAssignments = null;
-             }
-          });
-      } else {
-          // Если не админ, убедимся, что отписались от админских данных
-          if (unsubscribeAdmins) {
-              unsubscribeAdmins();
-              unsubscribeAdmins = null;
-              console.log('Cleaned up admins listener'); // DEBUG
-          }
-          if (unsubscribeAdminAssignments) {
-              unsubscribeAdminAssignments();
-              unsubscribeAdminAssignments = null;
-              console.log('Cleaned up adminAssignments listener'); // DEBUG
-          }
-          // Очищаем также новые поля
-          renderRevenueStats(0, 0, 0); // Показать нули
-          renderWeeklyPayroll({}, null); // Показать пустое состояние
-      }
+      syncListenersToSection(activeCrmSection || 'bookings');
     }
 
     // === Логика Календаря Клиентов ===
@@ -3167,7 +3303,7 @@
     }
 
     // === Логика Базы Клиентов ===
-    let clientsData = []; // Массив для хранения данных клиентов
+    // clientsData объявлен выше вместе с состоянием приложения
 
     function formatDateOfBirth(dateStr) {
       if (!dateStr) return '-';
@@ -3362,174 +3498,134 @@
         .replace(/"/g, '&quot;');
     }
 
-    async function renderClientsDatabase() {
+    /** Stats from in-memory bookings only — no Firestore writes (Spark). */
+    function applyClientsStatsLocal() {
+      const clientsMap = new Map();
+      bookings.forEach(booking => {
+        const phoneDigits = booking.clientPhone?.replace(/\D/g, '') || '';
+        if (!phoneDigits) return;
+        if (!clientsMap.has(phoneDigits)) {
+          clientsMap.set(phoneDigits, {
+            totalBookings: 0,
+            totalSpent: 0,
+            lastBookingDate: null
+          });
+        }
+        const stats = clientsMap.get(phoneDigits);
+        stats.totalBookings += 1;
+        let bookingAmount = 0;
+        const duration = parseFloat(booking.duration) || 0;
+        if (booking.selectedServices && Array.isArray(booking.selectedServices)) {
+          booking.selectedServices.forEach(service => {
+            if (service === 'birthday') {
+              const fullHours = Math.floor(duration);
+              const hasHalfHour = duration % 1 !== 0;
+              let birthdayTotal = 0;
+              for (let hour = 1; hour <= fullHours; hour++) {
+                const hourPrice = servicePrices.birthday[hour] || servicePrices.birthday[4] || 3000;
+                birthdayTotal += hourPrice;
+              }
+              if (hasHalfHour) {
+                if (fullHours === 0) birthdayTotal += 2000;
+                else if (fullHours === 1) birthdayTotal += 2000;
+                else birthdayTotal += (servicePrices.birthday[3] || 3000) / 2;
+              }
+              bookingAmount += birthdayTotal;
+            } else if (service === 'hostess') {
+              bookingAmount += servicePrices.hostess;
+            } else {
+              bookingAmount += (servicePrices[service] || 0) * duration;
+            }
+          });
+        }
+        const discountPercent = booking.discountPercent || 0;
+        const discountAmount = booking.discountAmount || 0;
+        if (discountPercent > 0) {
+          bookingAmount = bookingAmount * (1 - discountPercent / 100);
+        } else if (discountAmount > 0) {
+          bookingAmount = Math.max(0, bookingAmount - discountAmount);
+        }
+        stats.totalSpent += bookingAmount;
+        if (booking.bookingDate && (!stats.lastBookingDate || booking.bookingDate > stats.lastBookingDate)) {
+          stats.lastBookingDate = booking.bookingDate;
+        }
+      });
+      clientsData.forEach(client => {
+        const stats = clientsMap.get(client.phoneDigits);
+        if (stats) {
+          client.totalBookings = stats.totalBookings;
+          client.totalSpent = stats.totalSpent;
+          client.lastBookingDate = stats.lastBookingDate;
+        }
+      });
+    }
+
+    function paintClientsTable() {
       const clientsTableBody = document.getElementById('clientsTableBody');
       const clientsLoading = document.getElementById('clientsLoading');
       const clientsEmpty = document.getElementById('clientsEmpty');
       const clientsCount = document.getElementById('clientsCount');
       const clientSearch = document.getElementById('clientSearch');
       const clientSort = document.getElementById('clientSort');
+      if (!clientsTableBody) return;
 
-      if (!clientsTableBody) return; // Если секция не загружена, выходим
+      let filteredClients = [...clientsData];
+      if (clientSearch && clientSearch.value.trim()) {
+        const searchTerm = clientSearch.value.trim().toLowerCase();
+        const searchTermDigits = searchTerm.replace(/\D/g, '');
+        filteredClients = filteredClients.filter(client => {
+          const nameMatch = client.clientName?.toLowerCase().trim().includes(searchTerm) || false;
+          const phoneMatch = client.clientPhone?.includes(searchTerm) || false;
+          const phoneDigitsMatch = client.phoneDigits?.includes(searchTermDigits) || false;
+          const vkMatch = client.vkUsername?.toLowerCase().includes(searchTerm) || false;
+          const maxMatch = client.maxUsername?.toLowerCase().includes(searchTerm) || false;
+          const telegramMatch = client.telegramUsername?.toLowerCase().includes(searchTerm.replace(/^@/, '')) || false;
+          const commentsMatch = client.comments?.toLowerCase().includes(searchTerm) || false;
+          return nameMatch || phoneMatch || phoneDigitsMatch || vkMatch || maxMatch || telegramMatch || commentsMatch;
+        });
+      }
+      if (clientSort && clientSort.value) {
+        switch (clientSort.value) {
+          case 'name':
+            filteredClients.sort((a, b) => (a.clientName || '').localeCompare(b.clientName || ''));
+            break;
+          case 'nameDesc':
+            filteredClients.sort((a, b) => (b.clientName || '').localeCompare(a.clientName || ''));
+            break;
+          case 'bookings':
+            filteredClients.sort((a, b) => (b.totalBookings || 0) - (a.totalBookings || 0));
+            break;
+          case 'lastBooking':
+            filteredClients.sort((a, b) => {
+              const dateA = a.lastBookingDate ? new Date(a.lastBookingDate) : new Date(0);
+              const dateB = b.lastBookingDate ? new Date(b.lastBookingDate) : new Date(0);
+              return dateB - dateA;
+            });
+            break;
+          default: {
+            const _exhaustive = clientSort.value;
+            void _exhaustive;
+            break;
+          }
+        }
+      }
 
-      // Показываем индикатор загрузки
-      if (clientsLoading) clientsLoading.classList.remove('hidden');
+      if (clientsCount) clientsCount.textContent = filteredClients.length;
+      clientsTableBody.innerHTML = '';
+      if (clientsLoading) clientsLoading.classList.add('hidden');
+      if (filteredClients.length === 0) {
+        if (clientsEmpty) clientsEmpty.classList.remove('hidden');
+        return;
+      }
       if (clientsEmpty) clientsEmpty.classList.add('hidden');
 
-      try {
-        console.log('🔄 Начало загрузки клиентов...');
-        
-        // Загружаем клиентов из Firebase
-        const clientsSnapshot = await getDocs(collection(db, "clients"));
-        console.log(`📊 Загружено клиентов из Firebase: ${clientsSnapshot.docs.length}`);
-        
-        clientsData = clientsSnapshot.docs.map(doc => {
-          const data = { id: doc.id, ...doc.data() };
-          data.birthDates = normalizeBirthDates(data);
-          return data;
-        });
-
-        // Удаляем дубликаты по phoneDigits (оставляем первый найденный)
-        const uniqueClientsMap = new Map();
-        const duplicateIds = [];
-        
-        clientsData.forEach(client => {
-          const phoneDigits = client.phoneDigits;
-          if (!phoneDigits) return;
-          
-          if (!uniqueClientsMap.has(phoneDigits)) {
-            uniqueClientsMap.set(phoneDigits, client);
-          } else {
-            // Найден дубликат - сохраняем ID для удаления
-            duplicateIds.push(client.id);
-            console.log(`⚠️ Найден дубликат клиента: ${client.clientName} (${phoneDigits}), ID: ${client.id}`);
-          }
-        });
-        
-        // Удаляем дубликаты из массива
-        if (duplicateIds.length > 0) {
-          console.log(`🗑️ Удаление ${duplicateIds.length} дубликатов клиентов...`);
-          clientsData = clientsData.filter(client => !duplicateIds.includes(client.id));
-          
-          // Удаляем дубликаты из Firebase
-          for (const duplicateId of duplicateIds) {
-            try {
-              await deleteDoc(doc(db, "clients", duplicateId));
-              console.log(`✅ Удален дубликат: ${duplicateId}`);
-            } catch (error) {
-              console.error(`Ошибка удаления дубликата ${duplicateId}:`, error);
-            }
-          }
-        }
-
-        // Создаем клиентов из всех бронирований (включая будущие), которых еще нет в базе
-        // Оптимизация: создаем только если действительно нужно
-        if (bookings.length > 0) {
-          const existingPhoneDigits = new Set(clientsData.map(c => c.phoneDigits).filter(Boolean));
-          const bookingsWithNewClients = bookings.filter(booking => {
-            const phoneDigits = booking.clientPhone?.replace(/\D/g, '') || '';
-            return phoneDigits && !existingPhoneDigits.has(phoneDigits);
-          });
-          
-          if (bookingsWithNewClients.length > 0) {
-            console.log(`📝 Обработка ${bookingsWithNewClients.length} записей для создания новых клиентов...`);
-            await createClientsFromBookings();
-            // Перезагружаем после создания
-            const newSnapshot = await getDocs(collection(db, "clients"));
-            clientsData = newSnapshot.docs.map(doc => {
-              const data = { id: doc.id, ...doc.data() };
-              data.birthDates = normalizeBirthDates(data);
-              return data;
-            });
-            console.log(`✅ Всего клиентов после создания: ${clientsData.length}`);
-          } else {
-            console.log('✅ Все клиенты уже существуют в базе');
-          }
-        } else {
-          console.log('⚠️ Нет записей для обработки');
-        }
-
-        // Обновляем статистику из бронирований
-        console.log('📊 Обновление статистики клиентов...');
-        await updateClientsStats();
-        console.log('✅ Статистика обновлена');
-
-        // Применяем поиск и сортировку
-        let filteredClients = [...clientsData];
-        
-        // Поиск
-        if (clientSearch && clientSearch.value.trim()) {
-          const searchTerm = clientSearch.value.trim().toLowerCase();
-          const searchTermDigits = searchTerm.replace(/\D/g, '');
-          
-          filteredClients = filteredClients.filter(client => {
-            const nameMatch = client.clientName?.toLowerCase().trim().includes(searchTerm) || false;
-            const phoneMatch = client.clientPhone?.includes(searchTerm) || false;
-            const phoneDigitsMatch = client.phoneDigits?.includes(searchTermDigits) || false;
-            const vkMatch = client.vkUsername?.toLowerCase().includes(searchTerm) || false;
-            const maxMatch = client.maxUsername?.toLowerCase().includes(searchTerm) || false;
-            const telegramMatch = client.telegramUsername?.toLowerCase().includes(searchTerm.replace(/^@/, '')) || false;
-            const commentsMatch = client.comments?.toLowerCase().includes(searchTerm) || false;
-            
-            return nameMatch || phoneMatch || phoneDigitsMatch || vkMatch || maxMatch || telegramMatch || commentsMatch;
-          });
-        }
-
-        // Сортировка
-        if (clientSort && clientSort.value) {
-          switch(clientSort.value) {
-            case 'name':
-              filteredClients.sort((a, b) => (a.clientName || '').localeCompare(b.clientName || ''));
-              break;
-            case 'nameDesc':
-              filteredClients.sort((a, b) => (b.clientName || '').localeCompare(a.clientName || ''));
-              break;
-            case 'bookings':
-              filteredClients.sort((a, b) => (b.totalBookings || 0) - (a.totalBookings || 0));
-              break;
-            case 'lastBooking':
-              filteredClients.sort((a, b) => {
-                const dateA = a.lastBookingDate ? new Date(a.lastBookingDate) : new Date(0);
-                const dateB = b.lastBookingDate ? new Date(b.lastBookingDate) : new Date(0);
-                return dateB - dateA;
-              });
-              break;
-          }
-        }
-
-        // Обновляем счетчик
-        if (clientsCount) {
-          clientsCount.textContent = filteredClients.length;
-        }
-
-        // Очищаем таблицу
-        clientsTableBody.innerHTML = '';
-
-        // Скрываем/показываем элементы загрузки
-        if (clientsLoading) clientsLoading.classList.add('hidden');
-        
-        if (filteredClients.length === 0) {
-          if (clientsEmpty) clientsEmpty.classList.remove('hidden');
-          return;
-        }
-
-        if (clientsEmpty) clientsEmpty.classList.add('hidden');
-
-        // Рендерим клиентов
-        console.log(`📋 Рендеринг ${filteredClients.length} клиентов...`);
-        filteredClients.forEach(client => {
-          const row = document.createElement('tr');
-          row.className = 'hover:bg-gray-50 transition';
-
-          // Telegram статус
-          const telegramStatus = formatTelegramStatus(client);
-
-          // Форматирование даты последней записи
-          const lastBookingDate = client.lastBookingDate 
-            ? new Date(client.lastBookingDate).toLocaleDateString('ru-RU', { day: '2-digit', month: 'short', year: 'numeric' })
-            : '-';
-
-          row.innerHTML = `
+      filteredClients.forEach(client => {
+        const row = document.createElement('tr');
+        row.className = 'hover:bg-gray-50 transition';
+        const lastBookingDate = client.lastBookingDate
+          ? new Date(client.lastBookingDate).toLocaleDateString('ru-RU', { day: '2-digit', month: 'short', year: 'numeric' })
+          : '-';
+        row.innerHTML = `
             <td class="py-3 px-4">
               <div class="font-semibold text-gray-900">${client.clientName || '-'}</div>
             </td>
@@ -3538,7 +3634,7 @@
                 ${client.clientPhone || '-'}
               </a>
             </td>
-            <td class="py-3 px-4">${telegramStatus}</td>
+            <td class="py-3 px-4">${formatTelegramStatus(client)}</td>
             <td class="py-3 px-4">${formatBirthDatesSummary(client)}</td>
             <td class="py-3 px-4">${formatVkLink(client.vkUsername)}</td>
             <td class="py-3 px-4">${formatMaxNickname(client.maxUsername)}</td>
@@ -3551,8 +3647,8 @@
               <span class="font-semibold text-green-600">${(client.totalSpent || 0).toLocaleString('ru-RU')} ₽</span>
             </td>
             <td class="py-3 px-4 text-center">
-              <button 
-                onclick="showClientDetails('${client.id}')" 
+              <button
+                onclick="showClientDetails('${client.id}')"
                 class="text-blue-600 hover:text-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-400 rounded px-2 py-1"
                 title="Подробнее"
               >
@@ -3560,21 +3656,100 @@
               </button>
             </td>
           `;
+        clientsTableBody.appendChild(row);
+      });
+    }
 
-          clientsTableBody.appendChild(row);
+    async function renderClientsDatabase(opts = {}) {
+      const force = !!(opts && opts.force);
+      const clientsTableBody = document.getElementById('clientsTableBody');
+      const clientsLoading = document.getElementById('clientsLoading');
+      const clientsEmpty = document.getElementById('clientsEmpty');
+      if (!clientsTableBody) return;
+
+      const cacheFresh = clientsLoadedAt && (Date.now() - clientsLoadedAt < CLIENTS_CACHE_MS) && clientsData.length > 0;
+      if (!force && cacheFresh) {
+        applyClientsStatsLocal();
+        paintClientsTable();
+        return;
+      }
+
+      if (clientsLoadInFlight) {
+        await clientsLoadInFlight;
+        applyClientsStatsLocal();
+        paintClientsTable();
+        return;
+      }
+
+      if (clientsLoading) clientsLoading.classList.remove('hidden');
+      if (clientsEmpty) clientsEmpty.classList.add('hidden');
+
+      clientsLoadInFlight = (async () => {
+        console.log('🔄 Загрузка клиентов (getDocs, Spark-safe)...');
+        const clientsSnapshot = await getDocs(collection(db, "clients"));
+        console.log(`[quota] clients getDocs: ${clientsSnapshot.docs.length}`);
+        clientsData = clientsSnapshot.docs.map(docSnap => {
+          const data = { id: docSnap.id, ...docSnap.data() };
+          data.birthDates = normalizeBirthDates(data);
+          return data;
         });
-        
-        console.log('✅ Клиенты успешно отображены');
 
+        const uniqueClientsMap = new Map();
+        const duplicateIds = [];
+        clientsData.forEach(client => {
+          const phoneDigits = client.phoneDigits;
+          if (!phoneDigits) return;
+          if (!uniqueClientsMap.has(phoneDigits)) {
+            uniqueClientsMap.set(phoneDigits, client);
+          } else {
+            duplicateIds.push(client.id);
+          }
+        });
+        if (duplicateIds.length > 0) {
+          clientsData = clientsData.filter(client => !duplicateIds.includes(client.id));
+          // Dedup writes only on explicit force refresh (не на каждый snapshot)
+          if (force) {
+            for (const duplicateId of duplicateIds) {
+              try {
+                await deleteDoc(doc(db, "clients", duplicateId));
+              } catch (error) {
+                console.error(`Ошибка удаления дубликата ${duplicateId}:`, error);
+              }
+            }
+          }
+        }
+
+        if (force && bookings.length > 0) {
+          const existingPhoneDigits = new Set(clientsData.map(c => c.phoneDigits).filter(Boolean));
+          const bookingsWithNewClients = bookings.filter(booking => {
+            const phoneDigits = booking.clientPhone?.replace(/\D/g, '') || '';
+            return phoneDigits && !existingPhoneDigits.has(phoneDigits);
+          });
+          if (bookingsWithNewClients.length > 0) {
+            await createClientsFromBookings();
+            const newSnapshot = await getDocs(collection(db, "clients"));
+            clientsData = newSnapshot.docs.map(docSnap => {
+              const data = { id: docSnap.id, ...docSnap.data() };
+              data.birthDates = normalizeBirthDates(data);
+              return data;
+            });
+          }
+        }
+
+        clientsLoadedAt = Date.now();
+      })();
+
+      try {
+        await clientsLoadInFlight;
+        applyClientsStatsLocal();
+        paintClientsTable();
+        console.log('✅ Клиенты отображены из кэша/getDocs');
       } catch (error) {
         console.error('❌ Ошибка загрузки клиентов:', error);
-        console.error('Детали ошибки:', {
-          message: error.message,
-          stack: error.stack,
-          name: error.name
-        });
         if (clientsLoading) clientsLoading.classList.add('hidden');
         if (clientsEmpty) clientsEmpty.classList.remove('hidden');
+      } finally {
+        clientsLoadInFlight = null;
       }
     }
 
@@ -3648,95 +3823,9 @@
     }
 
     // Обновление статистики клиентов из бронирований
+    /** @deprecated Spark: stats stay in memory via applyClientsStatsLocal — no mass updateDoc. */
     async function updateClientsStats() {
-      const clientsMap = new Map();
-      
-      // Группируем бронирования по телефону
-      bookings.forEach(booking => {
-        const phoneDigits = booking.clientPhone?.replace(/\D/g, '') || '';
-        if (!phoneDigits) return;
-
-        if (!clientsMap.has(phoneDigits)) {
-          clientsMap.set(phoneDigits, {
-            totalBookings: 0,
-            totalSpent: 0,
-            lastBookingDate: null
-          });
-        }
-
-        const stats = clientsMap.get(phoneDigits);
-        stats.totalBookings += 1;
-
-        // Расчет суммы бронирования
-        let bookingAmount = 0;
-        const duration = parseFloat(booking.duration) || 0;
-        
-        if (booking.selectedServices && Array.isArray(booking.selectedServices)) {
-          booking.selectedServices.forEach(service => {
-            if (service === 'birthday') {
-              const fullHours = Math.floor(duration);
-              const hasHalfHour = duration % 1 !== 0;
-              let birthdayTotal = 0;
-              for (let hour = 1; hour <= fullHours; hour++) {
-                const hourPrice = servicePrices.birthday[hour] || servicePrices.birthday[4] || 3000;
-                birthdayTotal += hourPrice;
-              }
-              if (hasHalfHour) {
-                if (fullHours === 0) birthdayTotal += 2000;
-                else if (fullHours === 1) birthdayTotal += 2000;
-                else birthdayTotal += (servicePrices.birthday[3] || 3000) / 2;
-              }
-              bookingAmount += birthdayTotal;
-            } else if (service === 'hostess') {
-              bookingAmount += servicePrices.hostess;
-            } else {
-              const price = servicePrices[service] || 0;
-              bookingAmount += price * duration;
-            }
-          });
-        }
-
-        // Применяем скидки
-        const discountPercent = booking.discountPercent || 0;
-        const discountAmount = booking.discountAmount || 0;
-        if (discountPercent > 0) {
-          bookingAmount = bookingAmount * (1 - discountPercent / 100);
-        } else if (discountAmount > 0) {
-          bookingAmount = Math.max(0, bookingAmount - discountAmount);
-        }
-
-        stats.totalSpent += bookingAmount;
-
-        // Обновляем дату последней записи
-        if (booking.bookingDate && (!stats.lastBookingDate || booking.bookingDate > stats.lastBookingDate)) {
-          stats.lastBookingDate = booking.bookingDate;
-        }
-      });
-
-      // Обновляем клиентов в Firebase (оптимизация: используем batch для быстрого обновления)
-      const updatePromises = [];
-      for (const client of clientsData) {
-        const stats = clientsMap.get(client.phoneDigits);
-        if (stats) {
-          updatePromises.push(
-            updateDoc(doc(db, "clients", client.id), {
-              totalBookings: stats.totalBookings,
-              totalSpent: stats.totalSpent,
-              lastBookingDate: stats.lastBookingDate
-            }).then(() => {
-              // Обновляем локальные данные
-              client.totalBookings = stats.totalBookings;
-              client.totalSpent = stats.totalSpent;
-              client.lastBookingDate = stats.lastBookingDate;
-            }).catch(error => {
-              console.error(`Ошибка обновления клиента ${client.id}:`, error);
-            })
-          );
-        }
-      }
-      
-      // Выполняем все обновления параллельно для ускорения
-      await Promise.all(updatePromises);
+      applyClientsStatsLocal();
     }
 
     // Показ детальной информации о клиенте
@@ -3943,7 +4032,7 @@
         Object.assign(client, updateData);
         const title = document.getElementById('clientDetailTitle');
         if (title) title.textContent = `Информация о клиенте: ${clientName}`;
-        await renderClientsDatabase();
+        paintClientsTable();
 
         if (saveBtn) {
           saveBtn.disabled = false;
@@ -3962,21 +4051,30 @@
       }
     };
 
-    // Обработчики поиска и сортировки
+    // Обработчики поиска и сортировки (только локальная перерисовка — без getDocs)
     document.addEventListener('DOMContentLoaded', () => {
       const clientSearch = document.getElementById('clientSearch');
       const clientSort = document.getElementById('clientSort');
       const closeClientModal = document.getElementById('closeClientModal');
+      const refreshClientsBtn = document.getElementById('refreshClientsBtn');
+      let clientSearchDebounce = null;
 
       if (clientSearch) {
         clientSearch.addEventListener('input', () => {
-          renderClientsDatabase();
+          clearTimeout(clientSearchDebounce);
+          clientSearchDebounce = setTimeout(() => paintClientsTable(), 200);
         });
       }
 
       if (clientSort) {
         clientSort.addEventListener('change', () => {
-          renderClientsDatabase();
+          paintClientsTable();
+        });
+      }
+
+      if (refreshClientsBtn) {
+        refreshClientsBtn.addEventListener('click', () => {
+          renderClientsDatabase({ force: true });
         });
       }
 
@@ -5772,9 +5870,8 @@
         logoutBtn.classList.remove('hidden');
         loginBtn.classList.add('hidden');
         addBookingBtn.classList.remove('hidden'); // Показать кнопку добавления записи
-        adminScheduleSection.classList.remove('hidden'); // Показать секцию графика админов
-        salarySection.classList.remove('hidden'); // Показать секцию ЗП
-        loadData(); // Загрузить все данные (включая админские)
+        // Секции admin/salary открывает только навигация (одна активная — Spark)
+        loadData();
       } else {
         // Пользователь вышел
         isAdmin = false;
@@ -6138,12 +6235,13 @@
 
     // Аддитивный модуль подарочных карт (giftCards / giftLedger; payroll не трогает)
     try {
-      initGiftCardsCrm({
+      giftCardsApi = initGiftCardsCrm({
         db,
         isAdmin: () => !!isAdmin,
         getUid: () => (auth.currentUser && auth.currentUser.uid) || null,
         preferLocal: new URLSearchParams(location.search).get('giftLocal') === '1'
       });
+      window.__giftCardsApi = giftCardsApi;
     } catch (giftInitErr) {
       console.error('Gift cards module init failed:', giftInitErr);
     }
@@ -7461,21 +7559,24 @@ let expenses = [];
 
 function showExpensesSection() {
   try {
-    const sections = document.querySelectorAll('section');
+    document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
     const expensesSection = document.getElementById('expensesSection');
-    
     if (!expensesSection) {
       console.error('Секция расходов не найдена');
       return;
     }
-    
-    sections.forEach(section => section.classList.add('hidden'));
     expensesSection.classList.remove('hidden');
-    setupExpensesListener(); // Вместо loadExpenses вызываем setupExpensesListener
+    const expensesLink = document.getElementById('expensesNavLink');
+    if (expensesLink) {
+      document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
+      expensesLink.classList.add('active');
+    }
+    syncListenersToSection('expenses');
   } catch (error) {
     console.error('Ошибка при отображении секции расходов:', error);
   }
 }
+window.showExpensesSection = showExpensesSection;
 
 // Нормализация значения даты из Firestore/формы в объект Date
 function normalizeToDate(value) {
@@ -7487,20 +7588,32 @@ function normalizeToDate(value) {
   return new Date(value);
 }
 
-// Функция для настройки слушателя изменений расходов
-function setupExpensesListener() {
+let expensesFetchInFlight = null;
+let expensesLoadedAt = 0;
+const EXPENSES_CACHE_MS = 60 * 1000;
+
+/** Spark: one-shot getDocs instead of eternal onSnapshot on expenses. */
+async function fetchExpensesOnce(force = false) {
   try {
-    // Отписываемся от предыдущего слушателя, если он есть
     if (unsubscribeExpenses) {
       unsubscribeExpenses();
       unsubscribeExpenses = null;
+    }
+    if (!force && expensesLoadedAt && Date.now() - expensesLoadedAt < EXPENSES_CACHE_MS && expenses.length) {
+      renderExpenses();
+      updateStatistics();
+      return;
+    }
+    if (expensesFetchInFlight) {
+      await expensesFetchInFlight;
+      return;
     }
 
     const expensesCollection = collection(db, 'expenses');
     const categoryFilter = document.getElementById('categoryFilter');
     const monthFilter = document.getElementById('monthFilter');
-    
-    // Фильтрация по месяцу (по полю date)
+    const hint = document.getElementById('expensesFetchHint');
+
     let startOfMonth = null, endOfMonth = null;
     if (monthFilter && monthFilter.value) {
       const [y, m] = monthFilter.value.split('-').map(Number);
@@ -7515,8 +7628,6 @@ function setupExpensesListener() {
       }
     }
 
-    // Базовый запрос: по диапазону дат текущего/выбранного месяца и сортировка по date
-    // Важно: все документы должны иметь одинаковый тип поля date (вы уже привели к Timestamp)
     let q = query(
       expensesCollection,
       where('date', '>=', startOfMonth),
@@ -7533,25 +7644,36 @@ function setupExpensesListener() {
         orderBy('date', 'desc')
       );
     }
-    
-    // Устанавливаем слушатель
-    unsubscribeExpenses = onSnapshot(q, (snapshot) => {
-      expenses = snapshot.docs.map(doc => ({ 
-        id: doc.id, 
-        ...doc.data(),
-        date: normalizeToDate(doc.data().date)
-      }));
-      // Данные уже отсортированы сервером, но держим безопасно
-      expenses.sort((a, b) => (b.date?.getTime?.() || 0) - (a.date?.getTime?.() || 0));
-      
-      renderExpenses();
-      updateStatistics();
-    }, (error) => {
-      console.error('Ошибка при получении данных расходов:', error);
-    });
+
+    if (hint) hint.textContent = 'Загрузка расходов…';
+    expensesFetchInFlight = getDocs(q);
+    const snapshot = await expensesFetchInFlight;
+    expenses = snapshot.docs.map(docSnap => ({
+      id: docSnap.id,
+      ...docSnap.data(),
+      date: normalizeToDate(docSnap.data().date)
+    }));
+    expenses.sort((a, b) => (b.date?.getTime?.() || 0) - (a.date?.getTime?.() || 0));
+    expensesLoadedAt = Date.now();
+    console.log('[quota] expenses getDocs:', expenses.length);
+    if (hint) {
+      hint.textContent = `Загружено ${expenses.length} · обновите вручную после чужих правок (экономия Spark)`;
+    }
+    renderExpenses();
+    updateStatistics();
   } catch (error) {
-    console.error('Ошибка при настройке слушателя расходов:', error);
+    console.error('Ошибка при загрузке расходов:', error);
+    const hint = document.getElementById('expensesFetchHint');
+    if (hint) hint.textContent = 'Не удалось загрузить расходы. Нажмите «Обновить».';
+  } finally {
+    expensesFetchInFlight = null;
   }
+}
+
+window.fetchExpensesOnce = fetchExpensesOnce;
+// Back-compat alias
+function setupExpensesListener() {
+  return fetchExpensesOnce(true);
 }
 
 // Инициализация обработчиков событий для расходов
@@ -7559,19 +7681,23 @@ function initExpensesHandlers() {
   const categoryFilter = document.getElementById('categoryFilter');
   const addExpenseBtn = document.getElementById('addExpenseBtn');
   const monthFilter = document.getElementById('monthFilter');
-  
+  const refreshExpensesBtn = document.getElementById('refreshExpensesBtn');
+
   if (categoryFilter) {
-    categoryFilter.addEventListener('change', setupExpensesListener);
+    categoryFilter.addEventListener('change', () => fetchExpensesOnce(true));
   }
   if (monthFilter) {
-    monthFilter.addEventListener('change', setupExpensesListener);
+    monthFilter.addEventListener('change', () => fetchExpensesOnce(true));
   }
-  
+  if (refreshExpensesBtn) {
+    refreshExpensesBtn.addEventListener('click', () => fetchExpensesOnce(true));
+  }
+
   if (addExpenseBtn) {
     addExpenseBtn.addEventListener('click', () => {
       const modal = document.getElementById('addExpenseModal');
       const dateInput = document.querySelector('#addExpenseForm [name="date"]');
-      
+
       if (modal && dateInput) {
         modal.classList.remove('hidden');
         document.getElementById('addExpenseForm').reset();
@@ -7696,7 +7822,7 @@ window.deleteExpense = async function(id) {
     
     if (confirm('Вы уверены, что хотите удалить этот расход?')) {
       await deleteDoc(doc(db, 'expenses', id));
-      // Обновление произойдет через активный onSnapshot
+      await fetchExpensesOnce(true);
     }
   } catch (error) {
     console.error('Ошибка при удалении расхода:', error);
@@ -7706,12 +7832,13 @@ window.deleteExpense = async function(id) {
 
 // Функция больше не нужна - элементы уже есть в HTML
 
-// === Функции навигации ===
+// === Функции навигации (финальные, Spark section-aware) ===
 window.showBookingsSection = function() {
   document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
-  document.querySelector('section:first-of-type').classList.remove('hidden');
+  document.getElementById('bookingsSection').classList.remove('hidden');
   document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
-  document.querySelector('.nav-link[onclick*="showBookingsSection"]').classList.add('active');
+  document.querySelector('.nav-link[onclick*="showBookingsSection"]')?.classList.add('active');
+  syncListenersToSection('bookings');
   return false;
 }
 
@@ -7719,7 +7846,8 @@ window.showAdminScheduleSection = function() {
   document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
   document.getElementById('adminScheduleSection').classList.remove('hidden');
   document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
-  document.querySelector('.nav-link[onclick*="showAdminScheduleSection"]').classList.add('active');
+  document.querySelector('.nav-link[onclick*="showAdminScheduleSection"]')?.classList.add('active');
+  syncListenersToSection('adminSchedule');
   return false;
 }
 
@@ -7727,7 +7855,8 @@ window.showSalarySection = function() {
   document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
   document.getElementById('salarySection').classList.remove('hidden');
   document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
-  document.querySelector('.nav-link[onclick*="showSalarySection"]').classList.add('active');
+  document.querySelector('.nav-link[onclick*="showSalarySection"]')?.classList.add('active');
+  syncListenersToSection('salary');
   return false;
 }
 
@@ -7735,11 +7864,8 @@ window.showExpensesSection = function() {
   document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
   document.getElementById('expensesSection').classList.remove('hidden');
   document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
-  const expensesLink = document.getElementById('expensesNavLink');
-  if (expensesLink) {
-    expensesLink.classList.add('active');
-  }
-  // Данные загружаются реактивно через setupExpensesListener/onSnapshot
+  document.getElementById('expensesNavLink')?.classList.add('active');
+  syncListenersToSection('expenses');
   return false;
 }
 
@@ -7747,7 +7873,8 @@ window.showServicesSection = function() {
   document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
   document.getElementById('servicesSection').classList.remove('hidden');
   document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
-  document.querySelector('.nav-link[onclick*="showServicesSection"]').classList.add('active');
+  document.querySelector('.nav-link[onclick*="showServicesSection"]')?.classList.add('active');
+  syncListenersToSection('services');
   return false;
 }
 
@@ -7755,8 +7882,27 @@ window.showWidgetsSection = function() {
   document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
   document.getElementById('widgetsSection').classList.remove('hidden');
   document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
-  document.querySelector('.nav-link[onclick*="showWidgetsSection"]').classList.add('active');
+  document.querySelector('.nav-link[onclick*="showWidgetsSection"]')?.classList.add('active');
+  syncListenersToSection('widgets');
   initWidgets();
+  return false;
+}
+
+window.showClientsSection = function() {
+  document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
+  document.getElementById('clientsSection').classList.remove('hidden');
+  document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
+  document.getElementById('clientsNavLink')?.classList.add('active');
+  syncListenersToSection('clients');
+  return false;
+}
+
+window.showGiftCardsSection = function() {
+  document.querySelectorAll('section').forEach(section => section.classList.add('hidden'));
+  document.getElementById('giftCardsSection')?.classList.remove('hidden');
+  document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
+  document.getElementById('giftCardsNavLink')?.classList.add('active');
+  syncListenersToSection('giftCards');
   return false;
 }
 
@@ -7793,51 +7939,37 @@ window.addEventListener('scroll', () => {
   }
 });
 
-// Обработка авторизации
+// Обработка авторизации (UI-ссылки; данные — через syncListenersToSection / loadData)
 onAuthStateChanged(auth, async (user) => {
   if (user && user.email) {
     try {
       isAdmin = true;
-      
-      document.getElementById('logoutBtn').classList.remove('hidden');
-      document.getElementById('loginBtn').classList.add('hidden');
-      
+      document.getElementById('logoutBtn')?.classList.remove('hidden');
+      document.getElementById('loginBtn')?.classList.add('hidden');
       const expensesLink = document.getElementById('expensesNavLink');
       if (expensesLink) {
         expensesLink.classList.remove('hidden');
         expensesLink.classList.remove('disabled');
       }
-      
-      document.getElementById('adminScheduleSection').classList.remove('hidden');
-      document.getElementById('salarySection').classList.remove('hidden');
-      document.getElementById('expensesSection').classList.remove('hidden');
-      
+      // Не открываем все секции сразу и не вешаем вечный snapshot расходов
       initExpensesHandlers();
-      setupExpensesListener(); // Устанавливаем слушатель при авторизации
-      
+      syncListenersToSection(activeCrmSection || 'bookings');
     } catch (error) {
       console.error('Ошибка при авторизации:', error);
     }
   } else {
     isAdmin = false;
-    if (unsubscribeExpenses) { // Отписываемся от слушателя при выходе
-      unsubscribeExpenses();
-      unsubscribeExpenses = null;
-    }
-    document.getElementById('logoutBtn').classList.add('hidden');
-    document.getElementById('loginBtn').classList.remove('hidden');
-    
-    // Скрываем ссылку на расходы и секцию расходов
+    stopExpensesListener();
+    document.getElementById('logoutBtn')?.classList.add('hidden');
+    document.getElementById('loginBtn')?.classList.remove('hidden');
     const expensesLink = document.getElementById('expensesNavLink');
     if (expensesLink) {
       expensesLink.classList.add('hidden');
       expensesLink.classList.add('disabled');
     }
-    document.getElementById('expensesSection').classList.add('hidden');
-    
-    // Скрываем другие админские секции
-    document.getElementById('adminScheduleSection').classList.add('hidden');
-    document.getElementById('salarySection').classList.add('hidden');
+    document.getElementById('expensesSection')?.classList.add('hidden');
+    document.getElementById('adminScheduleSection')?.classList.add('hidden');
+    document.getElementById('salarySection')?.classList.add('hidden');
   }
 });
 

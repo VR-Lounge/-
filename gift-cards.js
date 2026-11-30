@@ -15,7 +15,6 @@ import {
   where,
   orderBy,
   limit,
-  onSnapshot,
   serverTimestamp,
   Timestamp,
   writeBatch,
@@ -224,10 +223,14 @@ function seedLocalDemoIfEmpty() {
 export function initGiftCardsCrm(opts) {
   const { db, isAdmin, getUid = () => null, root, preferLocal = false } = opts;
   let cards = [];
-  let unsubscribe = null;
   let selectedId = null;
   let useLocal = preferLocal;
   let firebaseReady = false;
+  let loadInFlight = null;
+  let lastLoadedAt = 0;
+  /** Section visible → allow loads; hidden → no Firestore list reads. */
+  let sectionActive = false;
+  const LIST_CACHE_MS = 60 * 1000;
 
   const section =
     root ||
@@ -243,6 +246,7 @@ export function initGiftCardsCrm(opts) {
     statusFilter: section.querySelector("#giftStatusFilter"),
     search: section.querySelector("#giftSearch"),
     backendHint: section.querySelector("[data-gift-backend-hint]"),
+    refreshBtn: section.querySelector("[data-gift-refresh]"),
   };
 
   function setBackendHint(msg, isWarn) {
@@ -253,7 +257,12 @@ export function initGiftCardsCrm(opts) {
     els.backendHint.classList.toggle("bg-amber-50", !!isWarn);
   }
 
-  async function trySubscribeFirebase() {
+  /**
+   * Spark quota: one-shot getDocs instead of eternal onSnapshot on giftCards.
+   * Call when opening the section or via «Обновить».
+   */
+  async function loadGiftCardsOnce(optsLoad = {}) {
+    const { force = false } = optsLoad;
     if (preferLocal || !db) {
       useLocal = true;
       cards = seedLocalDemoIfEmpty();
@@ -262,37 +271,47 @@ export function initGiftCardsCrm(opts) {
         "Офлайн: карты только в этом браузере. Проверьте интернет или войдите снова.",
         true
       );
-      return;
+      return cards;
     }
-    try {
-      unsubscribe = onSnapshot(
-        query(collection(db, "giftCards"), orderBy("createdAt", "desc"), limit(200)),
-        (snap) => {
-          firebaseReady = true;
-          useLocal = false;
-          cards = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          setBackendHint("Онлайн · список обновляется сам", false);
-          renderList();
-          if (selectedId) renderDetail(selectedId);
-        },
-        (err) => {
-          console.warn("[gift] snapshot failed, falling back to local:", err);
-          useLocal = true;
-          cards = seedLocalDemoIfEmpty();
-          setBackendHint(
-            "Офлайн: не удалось подключить список карт. Данные только в этом браузере.",
-            true
-          );
-          renderList();
-        }
-      );
-    } catch (err) {
-      console.warn("[gift] subscribe error", err);
-      useLocal = true;
-      cards = seedLocalDemoIfEmpty();
-      setBackendHint("Офлайн: ошибка связи. Данные только в этом браузере.", true);
+    if (!force && lastLoadedAt && Date.now() - lastLoadedAt < LIST_CACHE_MS && firebaseReady) {
       renderList();
+      if (selectedId) renderDetail(selectedId);
+      return cards;
     }
+    if (loadInFlight) return loadInFlight;
+
+    setBackendHint("Загрузка карт…", false);
+    loadInFlight = (async () => {
+      try {
+        const snap = await getDocs(
+          query(collection(db, "giftCards"), orderBy("createdAt", "desc"), limit(200))
+        );
+        firebaseReady = true;
+        useLocal = false;
+        cards = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        lastLoadedAt = Date.now();
+        setBackendHint(
+          `Онлайн · ${cards.length} карт · обновите вручную (экономия Spark)`,
+          false
+        );
+        renderList();
+        if (selectedId) renderDetail(selectedId);
+        return cards;
+      } catch (err) {
+        console.warn("[gift] getDocs failed, falling back to local:", err);
+        useLocal = true;
+        cards = seedLocalDemoIfEmpty();
+        setBackendHint(
+          "Офлайн: не удалось загрузить список карт. Данные только в этом браузере.",
+          true
+        );
+        renderList();
+        return cards;
+      } finally {
+        loadInFlight = null;
+      }
+    })();
+    return loadInFlight;
   }
 
   function filteredCards() {
@@ -508,6 +527,8 @@ export function initGiftCardsCrm(opts) {
         if (useLocal) {
           cards = loadLocalCards();
           renderList();
+        } else {
+          await loadGiftCardsOnce({ force: true });
         }
         renderDetail(card.id);
         const link = publicPageUrl(card.publicCode);
@@ -542,6 +563,8 @@ export function initGiftCardsCrm(opts) {
         if (useLocal) {
           cards = loadLocalCards();
           renderList();
+        } else {
+          await loadGiftCardsOnce({ force: true });
         }
         renderDetail(card.id);
       } catch (err) {
@@ -589,6 +612,9 @@ export function initGiftCardsCrm(opts) {
           cards = loadLocalCards();
           renderList();
           renderDetail(card.id);
+        } else {
+          await loadGiftCardsOnce({ force: true });
+          renderDetail(card.id);
         }
         alert("Списание выполнено");
       } catch (err) {
@@ -633,13 +659,14 @@ export function initGiftCardsCrm(opts) {
           status: "issued",
           useLocal,
         });
+        selectedId = created.id;
         if (useLocal) {
           cards = loadLocalCards();
           renderList();
-          selectedId = created.id;
           renderDetail(created.id);
         } else {
-          selectedId = created.id;
+          await loadGiftCardsOnce({ force: true });
+          renderDetail(created.id);
         }
         els.issueForm.reset();
         alert("Карта выпущена: " + created.publicCode);
@@ -652,20 +679,50 @@ export function initGiftCardsCrm(opts) {
 
   els.statusFilter?.addEventListener("change", renderList);
   els.search?.addEventListener("input", renderList);
+  els.refreshBtn?.addEventListener("click", () => {
+    loadGiftCardsOnce({ force: true });
+  });
 
   // Booking form hook: lookup + fill giftPayment metadata (does not alter cash/transfer math)
   wireBookingGiftHook(db, () => useLocal);
 
-  trySubscribeFirebase();
+  // No eternal onSnapshot — load only when CRM opens this section (Spark quota).
+  setBackendHint("Откройте раздел или нажмите «Обновить»", false);
 
   return {
-    refresh: () => {
+    /** Open gift section: one getDocs (cached ~60s unless force). */
+    activate: (optsAct) => {
+      sectionActive = true;
+      return loadGiftCardsOnce(optsAct || {});
+    },
+    /** Leave gift section: stop further list loads until activate. */
+    pause: () => {
+      sectionActive = false;
+    },
+    resume: () => {
+      if (!sectionActive) return Promise.resolve(cards);
+      return loadGiftCardsOnce({ force: false });
+    },
+    refresh: (force = true) => {
       if (useLocal) {
         cards = loadLocalCards();
         renderList();
+        return Promise.resolve(cards);
       }
+      return loadGiftCardsOnce({ force: !!force });
     },
-    destroy: () => unsubscribe && unsubscribe(),
+    loadOnce: (o) => loadGiftCardsOnce(o || {}),
+    destroy: () => {
+      sectionActive = false;
+    },
+    getDebugState: () => ({
+      sectionActive,
+      firebaseReady,
+      useLocal,
+      cardsCount: cards.length,
+      lastLoadedAt,
+      hasRealtimeListener: false,
+    }),
   };
 }
 
