@@ -4422,7 +4422,7 @@
           adminScheduleSection.classList.add('hidden'); // Скрыть секцию если не админ
           return;
       }
-      adminScheduleSection.classList.remove('hidden'); // Показать секцию если админ
+      // Видимость секции — только через навигацию (одна активная секция / Spark)
 
       // Очистка старых дней (оставляем заголовки)
       while (adminsCalendar.children.length > 7) {
@@ -4851,7 +4851,7 @@
           return;
       }
       
-       salarySection.classList.remove('hidden'); // Показать секцию если админ
+      // Видимость salarySection — только через навигацию (Spark: одна активная секция)
 
       const year = salaryViewMonth.getFullYear();
       const month = salaryViewMonth.getMonth();
