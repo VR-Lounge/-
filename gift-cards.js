@@ -291,7 +291,7 @@ export function initGiftCardsCrm(opts) {
         cards = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         lastLoadedAt = Date.now();
         setBackendHint(
-          `Онлайн · ${cards.length} карт · обновите вручную (экономия Spark)`,
+          `Онлайн · ${cards.length} карт · обновите вручную при необходимости`,
           false
         );
         renderList();

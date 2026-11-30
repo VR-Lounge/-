@@ -2,18 +2,27 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>VR Lounge - Управление Записями и Администраторами</title>
   <style>
-    .top-header-block {
-      transition: transform 0.3s ease, opacity 0.3s ease;
+    /* Стабильная шапка: без collapse/transform при скролле (iOS Safari) */
+    #mainHeader {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      padding-top: env(safe-area-inset-top, 0px);
+      background: rgba(255, 255, 255, 0.82);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+      box-shadow: none;
     }
-    
-    @media (max-width: 768px) {
-      .header-scrolled .top-header-block {
-        transform: translateY(-100%);
-        opacity: 0;
-      }
+    #mainHeader .top-header-block,
+    #mainHeader .bottom-header-block {
+      transform: none !important;
+      opacity: 1 !important;
+      height: auto !important;
+      overflow: visible !important;
     }
   </style>
   <script src="https://cdn.tailwindcss.com"></script>
@@ -591,14 +600,15 @@
           justify-content: center;
       }
 
-      /* Фиксируем модальное окно на мобильных, чтобы элементы не "гуляли" (в т.ч. Safari iOS) */
+      /* Мобильная модалка бронирования — sheet-стиль, без full-bleed прыжков */
       #bookingModal {
-        padding: 0;
-        align-items: flex-start;
+        padding: max(0.5rem, env(safe-area-inset-top, 0px)) 0.75rem max(0.5rem, env(safe-area-inset-bottom, 0px));
+        align-items: flex-end;
+        justify-content: flex-end;
         overflow-y: auto;
         overflow-x: hidden;
-        height: 100vh;
-        max-height: 100vh;
+        height: 100%;
+        max-height: 100dvh;
         width: 100%;
         max-width: 100vw;
         left: 0;
@@ -611,30 +621,26 @@
         max-width: 100%;
         min-width: 0;
         margin: 0;
-        padding: 1rem 0.75rem;
+        padding: 1.25rem 1rem;
         box-sizing: border-box;
-        height: 100%;
-        max-height: 100vh;
-        border-radius: 0;
+        height: auto;
+        max-height: min(92dvh, 100%);
+        border-radius: 16px 16px 0 0;
         display: flex;
         flex-direction: column;
         overflow: hidden;
         overflow-x: hidden;
       }
       
-      /* Фиксируем заголовок модального окна */
       #bookingModal h3 {
         width: 100%;
         box-sizing: border-box;
-        margin-left: 0;
-        margin-right: 0;
-        padding-left: 0;
-        padding-right: 0;
-        font-size: 1.25rem;
+        font-size: 1.1875rem;
         margin-bottom: 1rem;
+        padding-right: 2.5rem;
+        text-align: left;
       }
       
-      /* Выравниваем все элементы формы на мобильных (Safari iOS: не выезжают за край) */
       #bookingForm {
         width: 100%;
         max-width: 100%;
@@ -644,8 +650,8 @@
         flex: 1;
         overflow-y: auto;
         overflow-x: hidden;
-        gap: 0.75rem;
-        padding: 4px 4px 1rem 4px; /* 4px — запас для кольца фокуса, чтобы не обрезалось */
+        gap: 1rem;
+        padding: 0 0 1rem;
         -webkit-overflow-scrolling: touch;
         box-sizing: border-box;
       }
@@ -657,9 +663,9 @@
         margin-left: 0;
         margin-right: 0;
         flex-shrink: 0;
-        overflow: hidden;
+        overflow: visible;
         box-sizing: border-box;
-        padding: 4px; /* запас для кольца фокуса (3px), чтобы не обрезалось белым полем */
+        padding: 0;
       }
       
       #bookingForm input,
@@ -669,8 +675,10 @@
         max-width: 100%;
         min-width: 0;
         box-sizing: border-box;
-        padding: 0.625rem 1rem;
-        font-size: 1rem;
+        min-height: 44px;
+        padding: 0.625rem 0.875rem;
+        font-size: 16px;
+        border-radius: 12px;
         -webkit-appearance: none;
         appearance: none;
       }
@@ -680,73 +688,71 @@
       }
       
       #bookingForm textarea {
-        min-height: 4rem;
+        min-height: 4.5rem;
         resize: vertical;
       }
       
-      /* Уменьшаем отступы label на мобильных */
       #bookingForm label {
-        margin-bottom: 0.5rem;
-        font-size: 0.875rem;
+        margin-bottom: 0.375rem;
+        font-size: 0.8125rem;
       }
       
-      /* Фиксируем контейнер услуг */
       #servicesContainer {
         width: 100%;
         box-sizing: border-box;
         margin-left: 0;
         margin-right: 0;
-        max-height: 250px;
+        max-height: 220px;
         padding: 0.5rem;
         gap: 0.5rem;
       }
       
-      /* Уменьшаем размеры кнопок услуг на мобильных */
       .service-tag {
-        padding: 0.5rem 0.75rem;
+        padding: 0.625rem 0.75rem;
         font-size: 0.8125rem;
+        min-height: 44px;
       }
       
       .service-tag-line1 {
         font-size: 0.8125rem;
-        margin-bottom: 0.25rem;
+        margin-bottom: 0.125rem;
       }
       
       .service-tag-price {
         font-size: 0.75rem;
       }
       
-      /* Выравниваем grid-элементы в модальном окне */
       #bookingForm .grid {
         width: 100%;
         box-sizing: border-box;
         margin-left: 0;
         margin-right: 0;
-        grid-template-columns: 1fr !important; /* Одна колонка на мобильных */
         gap: 0.75rem;
       }
-      
+      /* Предоплата / итого — в столбец; пары сумма+дата и скидка остаются в ряд */
+      #bookingForm .grid.sm\:grid-cols-3,
+      #bookingForm .grid.md\:grid-cols-2 {
+        grid-template-columns: 1fr !important;
+      }
       #bookingForm .grid.grid-cols-2 {
-        grid-template-columns: 1fr !important; /* Одна колонка на мобильных */
-        gap: 0.75rem;
+        grid-template-columns: 1fr 1fr !important;
+        gap: 0.5rem;
       }
-      
-      #bookingForm .grid.grid-cols-3 {
-        grid-template-columns: 1fr !important; /* Одна колонка на мобильных */
-        gap: 0.75rem;
+      #bookingForm .grid.grid-cols-\[1fr_auto_1fr\] {
+        grid-template-columns: 1fr auto 1fr !important;
+        gap: 0.5rem;
       }
-      
       #bookingForm .grid > div {
         width: 100%;
         box-sizing: border-box;
       }
       
-      /* Выравниваем кнопки в модальном окне */
       #bookingForm button[type="submit"],
       #bookingForm button[type="button"] {
         width: 100%;
         box-sizing: border-box;
         margin-left: 0;
+        min-height: 48px;
         margin-right: 0;
       }
       
@@ -1023,50 +1029,46 @@
 </div>
 
   <!-- Основной интерфейс -->
-  <header class="bg-white/50 shadow-md sticky top-0 z-30 backdrop-blur-md" id="mainHeader">
-    <!-- Верхний блок шапки (скрывается при скролле) -->
-    <div class="top-header-block transition-all duration-300" id="headerTop" style="will-change: height;">
-      <div class="max-w-7xl mx-auto px-4 md:px-6 py-3" style="height: 54px;">
-        <div class="flex flex-row items-center justify-between">
-          <h1 class="text-xl md:text-2xl font-semibold tracking-tight text-gray-900 select-none">VR Lounge - Управление</h1>
-          <div class="flex items-center space-x-4">
-            <button id="logoutBtn" class="hidden text-sm text-blue-600 hover:text-blue-800 px-3 py-1 rounded-full hover:bg-blue-50">Выйти</button>
-            <button id="loginBtn" class="text-sm text-blue-600 hover:text-blue-800 px-3 py-1 rounded-full hover:bg-blue-50">Вход для администратора</button>
+  <header id="mainHeader">
+    <div class="top-header-block" id="headerTop">
+      <div class="max-w-7xl mx-auto px-4 md:px-6 py-2.5">
+        <div class="flex flex-row items-center justify-between gap-3 min-h-[44px]">
+          <h1 class="text-lg md:text-2xl font-semibold tracking-tight text-gray-900 select-none truncate">VR Lounge</h1>
+          <div class="flex items-center gap-2 shrink-0">
+            <button id="logoutBtn" class="hidden text-sm text-blue-600 hover:text-blue-800 min-h-[44px] px-3 rounded-full hover:bg-blue-50">Выйти</button>
+            <button id="loginBtn" class="text-sm text-blue-600 hover:text-blue-800 min-h-[44px] px-3 rounded-full hover:bg-blue-50">Вход</button>
           </div>
         </div>
       </div>
     </div>
-    
-          <!-- Нижний блок с навигацией (всегда виден) -->
-      <div class="bottom-header-block bg-white/80 border-t border-gray-100" style="min-height: 53px;">
-        <div class="max-w-7xl mx-auto px-4 md:px-6 py-2">
-          <nav class="nav-links flex items-center space-x-2 md:space-x-6 overflow-x-auto whitespace-nowrap" style="scrollbar-width: none; -ms-overflow-style: none; min-height: 37px;">
-            <a href="#" class="nav-link active whitespace-nowrap" onclick="return showBookingsSection()">
-              <i class="fas fa-calendar-alt mr-2"></i>Записи
-            </a>
-            <a href="#" class="nav-link whitespace-nowrap" onclick="return showAdminScheduleSection()">
-              <i class="fas fa-user-clock mr-2"></i>График
-            </a>
-            <a href="#" class="nav-link whitespace-nowrap" onclick="return showSalarySection()">
-              <i class="fas fa-money-bill-wave mr-2"></i>Финансы
-            </a>
-            <a href="#" class="nav-link whitespace-nowrap" onclick="return showServicesSection()">
-              <i class="fas fa-list-alt mr-2"></i>Услуги
-            </a>
-            <a href="#" class="nav-link whitespace-nowrap" onclick="return showWidgetsSection()">
-              <i class="fas fa-share-alt mr-2"></i>Виджеты
-            </a>
-            <a href="#" class="nav-link whitespace-nowrap hidden" id="expensesNavLink" onclick="return showExpensesSection()">
-              <i class="fas fa-receipt mr-2"></i>Расходы
-            </a>
-            <a href="#" class="nav-link whitespace-nowrap" id="clientsNavLink" onclick="return showClientsSection()">
-              <i class="fas fa-users mr-2"></i>База клиентов
-            </a>
-            <a href="#" class="nav-link whitespace-nowrap" id="giftCardsNavLink" onclick="return showGiftCardsSection()">
-              <i class="fas fa-gift mr-2"></i>Подарочные карты
-            </a>
-          </nav>
-          <p class="text-[11px] text-amber-800/80 mt-1 leading-snug">Spark: держите <strong>одну</strong> вкладку CRM; лишние вкладки сжигают дневные 50k reads.</p>
+    <div class="bottom-header-block border-t border-black/[0.04]">
+      <div class="max-w-7xl mx-auto px-3 md:px-6 py-1.5">
+        <nav class="nav-links flex items-center gap-1 md:gap-2 overflow-x-auto whitespace-nowrap overscroll-x-contain" style="scrollbar-width: none; -ms-overflow-style: none; -webkit-overflow-scrolling: touch;">
+          <a href="#" class="nav-link active whitespace-nowrap" onclick="return showBookingsSection()">
+            <i class="fas fa-calendar-alt mr-1.5"></i>Записи
+          </a>
+          <a href="#" class="nav-link whitespace-nowrap" onclick="return showAdminScheduleSection()">
+            <i class="fas fa-user-clock mr-1.5"></i>График
+          </a>
+          <a href="#" class="nav-link whitespace-nowrap" onclick="return showSalarySection()">
+            <i class="fas fa-money-bill-wave mr-1.5"></i>Финансы
+          </a>
+          <a href="#" class="nav-link whitespace-nowrap" onclick="return showServicesSection()">
+            <i class="fas fa-list-alt mr-1.5"></i>Услуги
+          </a>
+          <a href="#" class="nav-link whitespace-nowrap" onclick="return showWidgetsSection()">
+            <i class="fas fa-share-alt mr-1.5"></i>Виджеты
+          </a>
+          <a href="#" class="nav-link whitespace-nowrap hidden" id="expensesNavLink" onclick="return showExpensesSection()">
+            <i class="fas fa-receipt mr-1.5"></i>Расходы
+          </a>
+          <a href="#" class="nav-link whitespace-nowrap" id="clientsNavLink" onclick="return showClientsSection()">
+            <i class="fas fa-users mr-1.5"></i>Клиенты
+          </a>
+          <a href="#" class="nav-link whitespace-nowrap" id="giftCardsNavLink" onclick="return showGiftCardsSection()">
+            <i class="fas fa-gift mr-1.5"></i>Подарочные карты
+          </a>
+        </nav>
       </div>
     </div>
   </header>
@@ -1153,17 +1155,19 @@
   <style>
     /* Базовые стили для навигационных ссылок */
     .nav-link {
-      color: #4a5568;
-      font-size: 0.875rem;
+      color: #6e6e73;
+      font-size: 0.8125rem;
       font-weight: 500;
-      transition: color 0.2s, background-color 0.2s;
-      padding: 0.5rem 0.75rem;
-      border-radius: 0.5rem;
-      display: flex;
+      transition: color 0.15s ease, background-color 0.15s ease;
+      padding: 0.625rem 0.75rem;
+      border-radius: 10px;
+      display: inline-flex;
       align-items: center;
       min-width: max-content;
+      min-height: 44px;
       opacity: 1;
       visibility: visible;
+      -webkit-tap-highlight-color: transparent;
     }
     
     .nav-link.hidden {
@@ -1171,53 +1175,156 @@
     }
     
     .nav-link:hover {
-      color: #2d3748;
-      background-color: #f7fafc;
+      color: #1d1d1f;
+      background-color: rgba(0, 0, 0, 0.04);
     }
     
     .nav-link.active {
-      color: #3182ce;
-      background-color: #ebf8ff;
+      color: #007aff;
+      background-color: rgba(0, 122, 255, 0.1);
     }
 
-    /* Скрываем скроллбар в навигации */
     .nav-links::-webkit-scrollbar {
       display: none;
     }
-    
-    /* Стили для мобильной версии */
+
+    /* Единая мобильная ритмика секций / карточек / модалок */
     @media (max-width: 768px) {
-      .nav-links {
-        padding-bottom: 0.5rem;
-        margin-bottom: -0.5rem;
+      main.crm-main {
+        padding-left: 1rem;
+        padding-right: 1rem;
+        padding-top: 1.25rem;
+        padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+        gap: 1.5rem;
       }
-      
-      /* Класс для скрытия верхней части шапки при скролле */
-      .header-scrolled #headerTop {
-        height: 0;
+      main.crm-main > section > h2,
+      #bookingsSection > h2,
+      #adminScheduleSection > h2 {
+        font-size: 1.25rem;
+        margin-bottom: 1rem;
+      }
+      main.crm-main .rounded-3xl,
+      #expensesSection,
+      #clientsSection > div,
+      #giftCardsSection > div {
+        border-radius: 16px;
+        padding: 1rem !important;
+      }
+      #addBookingBtn,
+      #addExpenseBtn,
+      #refreshExpensesBtn,
+      #refreshClientsBtn,
+      [data-gift-refresh] {
+        min-height: 44px;
+      }
+      #bookingModal > div,
+      #assignAdminModal > div,
+      #clientDetailModal > div,
+      #addExpenseModal > div,
+      #dayDetailsModal > div,
+      #adminDayDetailsModal > div,
+      #shareModal > div {
+        padding: 1.25rem 1rem !important;
+        border-radius: 16px;
+        max-height: min(92vh, 100dvh);
+      }
+      #bookingModal {
+        padding: max(0.75rem, env(safe-area-inset-top, 0px)) 0.75rem max(0.75rem, env(safe-area-inset-bottom, 0px)) !important;
+        align-items: flex-end;
+        height: 100%;
+        max-height: 100dvh;
+      }
+      #bookingModal > div {
+        height: auto !important;
+        max-height: min(92dvh, 100%) !important;
+        border-radius: 16px 16px 0 0 !important;
+        display: flex;
+        flex-direction: column;
         overflow: hidden;
-        margin: 0;
-        padding: 0;
       }
-      
-      .header-scrolled {
-        padding-top: 0.5rem;
-        padding-bottom: 0.5rem;
+      #bookingForm {
+        gap: 1rem !important;
+        padding: 0.25rem 0 1rem !important;
       }
-      
-      /* Анимация для плавного скрытия/появления */
-      #headerTop {
-        transition: height 0.3s ease-in-out, padding 0.3s ease-in-out, margin 0.3s ease-in-out;
+      #bookingForm > div {
+        padding: 0 !important;
+        overflow: visible !important;
       }
-      
-      /* Фиксируем высоту шапки для предотвращения подёргивания */
-      #mainHeader {
-        contain: layout style paint;
+      #bookingForm label {
+        margin-bottom: 0.375rem;
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: #1d1d1f;
+      }
+      #bookingForm input,
+      #bookingForm select,
+      #bookingForm textarea {
+        min-height: 44px;
+        border-radius: 12px !important;
+        padding: 0.625rem 0.875rem !important;
+        font-size: 16px; /* iOS: без авто-зума */
+      }
+      #bookingForm .grid.md\:grid-cols-2,
+      #bookingForm .grid.sm\:grid-cols-3 {
+        grid-template-columns: 1fr !important;
+        gap: 0.75rem !important;
+      }
+      #servicesContainer {
+        display: flex !important;
+        flex-direction: column;
+        gap: 0.5rem !important;
+        padding: 0.5rem !important;
+        max-height: 220px;
+        border-radius: 12px;
+      }
+      .service-tag {
+        display: flex !important;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        width: 100%;
+        min-height: 44px;
+        margin-bottom: 0 !important;
+        border-radius: 12px;
+        padding: 0.625rem 0.75rem !important;
+        text-align: left;
+      }
+      .service-tag-line1 {
+        justify-content: flex-start;
+        margin-bottom: 0.125rem;
+      }
+      .service-tag-price {
+        text-align: left;
+      }
+      #bookingForm .flex.space-x-4 {
+        flex-direction: column;
+        gap: 0.75rem;
+      }
+      #bookingForm .flex.space-x-4 > * + * {
+        margin-left: 0 !important;
+      }
+      #bookingForm button[type="submit"],
+      #bookingForm button[type="button"],
+      #saveBookingBtn,
+      #deleteBookingBtn {
+        min-height: 48px;
+        border-radius: 12px !important;
+        width: 100%;
+      }
+      /* Скидка: два поля в ряд, не ломая ритм */
+      #bookingForm #discountPercent,
+      #bookingForm #discountAmount {
+        width: 100%;
+      }
+      #prepayAmount,
+      #prepayMethod,
+      #prepayDate {
+        font-size: 16px;
       }
     }
   </style>
 
-  <main class="flex-grow max-w-7xl mx-auto px-6 py-8 flex flex-col space-y-10">
+  <main class="crm-main flex-grow max-w-7xl mx-auto px-6 py-8 flex flex-col space-y-10">
     <!-- Календарь записи клиентов -->
     <section id="bookingsSection">
       <h2 class="text-2xl font-semibold mb-6 text-center text-gray-900 tracking-tight">Календарь записи клиентов</h2>
@@ -1780,15 +1887,15 @@
         <!-- Скидка (было в grid) -->
         <div>
             <label class="block text-gray-900 font-semibold mb-2">Скидка</label>
-            <div class="flex items-center space-x-2">
-              <input type="number" id="discountPercent" min="0" max="100" class="w-1/2 rounded-3xl border border-gray-300 px-5 py-3 text-gray-900" placeholder="%">
-              <span class="text-gray-500">или</span>
-              <input type="number" id="discountAmount" min="0" class="w-1/2 rounded-3xl border border-gray-300 px-5 py-3 text-gray-900" placeholder="₽">
+            <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+              <input type="number" id="discountPercent" min="0" max="100" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900" placeholder="%">
+              <span class="text-gray-500 text-sm shrink-0">или</span>
+              <input type="number" id="discountAmount" min="0" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900" placeholder="₽">
             </div>
         </div>
 
         <!-- Предоплата -->
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label class="block text-gray-900 font-semibold mb-2">Предоплата (₽)</label>
             <input type="number" id="prepayAmount" min="0" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900" placeholder="0">
@@ -1807,24 +1914,24 @@
         </div>
 
         <!-- Оплата: можно разбить наличные + перевод в одной записи -->
-        <div class="space-y-3 mt-4 rounded-3xl border border-gray-200 bg-gray-50 p-4">
+        <div class="space-y-3 rounded-2xl border border-gray-200 bg-[#f5f5f7] p-4">
           <div>
             <p class="block text-gray-900 font-semibold mb-1">Оплата</p>
-            <p class="text-xs text-gray-500 mb-3">Можно разбить: например 2000 нал + 1000 перевод. Касса считает оба поля.</p>
+            <p class="text-xs text-gray-500 mb-1">Можно разбить: например 2000 нал + 1000 перевод. Касса считает оба поля.</p>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label for="finalPayAmountCash" class="block text-gray-900 font-semibold mb-2">Наличные ₽</label>
-              <div class="grid grid-cols-2 gap-3">
-                <input type="number" id="finalPayAmountCash" min="0" step="1" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900" placeholder="0">
-                <input type="date" id="finalPayDateCash" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900" title="Дата наличных">
+            <div class="space-y-2">
+              <label for="finalPayAmountCash" class="block text-gray-900 font-semibold">Наличные ₽</label>
+              <div class="grid grid-cols-2 gap-2">
+                <input type="number" id="finalPayAmountCash" min="0" step="1" class="w-full rounded-3xl border border-gray-300 px-4 py-3 text-gray-900" placeholder="0">
+                <input type="date" id="finalPayDateCash" class="w-full rounded-3xl border border-gray-300 px-3 py-3 text-gray-900" title="Дата наличных">
               </div>
             </div>
-            <div>
-              <label for="finalPayAmountTransfer" class="block text-gray-900 font-semibold mb-2">Перевод ₽</label>
-              <div class="grid grid-cols-2 gap-3">
-                <input type="number" id="finalPayAmountTransfer" min="0" step="1" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900" placeholder="0">
-                <input type="date" id="finalPayDateTransfer" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900" title="Дата перевода">
+            <div class="space-y-2">
+              <label for="finalPayAmountTransfer" class="block text-gray-900 font-semibold">Перевод ₽</label>
+              <div class="grid grid-cols-2 gap-2">
+                <input type="number" id="finalPayAmountTransfer" min="0" step="1" class="w-full rounded-3xl border border-gray-300 px-4 py-3 text-gray-900" placeholder="0">
+                <input type="date" id="finalPayDateTransfer" class="w-full rounded-3xl border border-gray-300 px-3 py-3 text-gray-900" title="Дата перевода">
               </div>
             </div>
           </div>
@@ -2205,7 +2312,7 @@
       </button>
     </div>
   </div>
-  <p id="expensesFetchHint" class="text-xs text-gray-500 mb-3">Список не слушает Firestore постоянно — нажмите «Обновить» после чужих правок (экономия Spark).</p>
+  <p id="expensesFetchHint" class="text-xs text-gray-500 mb-3">Нажмите «Обновить», если список мог измениться у другого администратора.</p>
   <div class="flex flex-wrap gap-4 mb-4">
     <div>
       <label for="categoryFilter" class="block text-sm text-gray-600 mb-1">Категория</label>
@@ -7861,7 +7968,7 @@ async function fetchExpensesOnce(force = false) {
     expensesLoadedAt = Date.now();
     console.log('[quota] expenses getDocs:', expenses.length);
     if (hint) {
-      hint.textContent = `Загружено ${expenses.length} · обновите вручную после чужих правок (экономия Spark)`;
+      hint.textContent = `Загружено ${expenses.length} · обновите вручную после чужих правок`;
     }
     renderExpenses();
     updateStatistics();
@@ -8122,23 +8229,7 @@ function initWidgets() {
   }
 }
 
-// Управление шапкой при скролле
-let lastScrollTop = 0;
-window.addEventListener('scroll', () => {
-  const header = document.getElementById('mainHeader');
-  const currentScroll = window.pageYOffset || document.documentElement.scrollTop;
-  
-  if (window.innerWidth <= 768) { // Только для мобильных устройств
-    if (currentScroll > lastScrollTop && currentScroll > 50) {
-      // Скролл вниз
-      header.classList.add('header-scrolled');
-    } else {
-      // Скролл вверх
-      header.classList.remove('header-scrolled');
-    }
-    lastScrollTop = currentScroll;
-  }
-});
+// Шапка стабильная (sticky + safe-area) — без hide/show при скролле
 
 // Обработка авторизации (UI-ссылки; данные — через syncListenersToSection / loadData)
 onAuthStateChanged(auth, async (user) => {
