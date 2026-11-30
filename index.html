@@ -1809,25 +1809,32 @@
           </div>
         </div>
 
-        <!-- Доплата (Разделение на Наличные и Перевод) -->
-        <div class="space-y-4 mt-4">
+        <!-- Оплата: можно разбить наличные + перевод в одной записи -->
+        <div class="space-y-3 mt-4 rounded-3xl border border-gray-200 bg-gray-50 p-4">
           <div>
-            <label class="block text-gray-900 font-semibold mb-2">Доплата наличными (₽)</label>
-            <div class="grid grid-cols-2 gap-3">
-              <input type="number" id="finalPayAmountCash" min="0" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900" placeholder="0">
-              <input type="date" id="finalPayDateCash" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900">
+            <p class="block text-gray-900 font-semibold mb-1">Оплата</p>
+            <p class="text-xs text-gray-500 mb-3">Можно разбить: например 2000 нал + 1000 перевод. Касса считает оба поля.</p>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label for="finalPayAmountCash" class="block text-gray-900 font-semibold mb-2">Наличные ₽</label>
+              <div class="grid grid-cols-2 gap-3">
+                <input type="number" id="finalPayAmountCash" min="0" step="1" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900" placeholder="0">
+                <input type="date" id="finalPayDateCash" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900" title="Дата наличных">
+              </div>
+            </div>
+            <div>
+              <label for="finalPayAmountTransfer" class="block text-gray-900 font-semibold mb-2">Перевод ₽</label>
+              <div class="grid grid-cols-2 gap-3">
+                <input type="number" id="finalPayAmountTransfer" min="0" step="1" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900" placeholder="0">
+                <input type="date" id="finalPayDateTransfer" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900" title="Дата перевода">
+              </div>
             </div>
           </div>
-          <div>
-            <label class="block text-gray-900 font-semibold mb-2">Доплата переводом (₽)</label>
-            <div class="grid grid-cols-2 gap-3">
-              <input type="number" id="finalPayAmountTransfer" min="0" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900" placeholder="0">
-              <input type="date" id="finalPayDateTransfer" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900">
-            </div>
-          </div>
+          <p id="paymentSplitHint" class="text-xs text-gray-600"></p>
         </div>
 
-        <!-- Итоговая стоимость и метод оплаты -->
+        <!-- Итоговая стоимость и запасной метод (если суммы выше пустые / подарочная) -->
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
             <label class="block text-gray-900 font-semibold mb-2">Итоговая стоимость</label>
@@ -1836,11 +1843,12 @@
             </div>
           </div>
           <div>
-            <label class="block text-gray-900 font-semibold mb-2">Метод оплаты</label>
+            <label class="block text-gray-900 font-semibold mb-2">Если одной суммой / подарочная</label>
             <select id="finalPaymentMethod" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900 focus:ring-2 focus:ring-blue-500 focus:outline-none transition">
-              <option value="cash">Наличные</option>
-              <option value="transfer">Перевод</option>
+              <option value="cash">Всё наличными</option>
+              <option value="transfer">Всё переводом</option>
             </select>
+            <p class="text-xs text-gray-500 mt-1">Если заполнили Наличные и/или Перевод выше — касса берёт их, а не этот список.</p>
           </div>
         </div>
 
@@ -1849,7 +1857,7 @@
           <textarea id="notes" name="notes" rows="3" placeholder="Введите дополнительные сведения" class="w-full rounded-3xl border border-gray-300 px-5 py-3 text-gray-900 placeholder-gray-400 focus:ring-2 focus:ring-blue-500 focus:outline-none transition resize-none"></textarea>
         </div>
         <div class="flex space-x-4">
-          <button type="submit" class="flex-grow bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white py-3 rounded-3xl font-semibold transition focus:ring-4 focus:ring-blue-300 focus:outline-none">Сохранить запись</button>
+          <button type="submit" id="saveBookingBtn" class="flex-grow bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white py-3 rounded-3xl font-semibold transition focus:ring-4 focus:ring-blue-300 focus:outline-none">Сохранить запись</button>
           <button type="button" id="deleteBookingBtn" class="hidden flex-grow bg-red-600 hover:bg-red-700 active:bg-red-800 text-white py-3 rounded-3xl font-semibold transition focus:ring-4 focus:ring-red-300 focus:outline-none">Удалить запись</button>
         </div>
       </form>
@@ -4072,54 +4080,149 @@
         document.getElementById('finalPayDateTransfer').value = '';
       }
 
-      // Метод оплаты итоговой суммы (наличные/перевод)
-      document.getElementById('finalPaymentMethod').value = booking.finalPaymentMethod || 'cash';
+      // Метод: mixed/gift читаются из сумм / gift panel; select — fallback cash|transfer
+      const method = booking.finalPaymentMethod || 'cash';
+      document.getElementById('finalPaymentMethod').value = (method === 'transfer') ? 'transfer' : 'cash';
+      updatePaymentSplitHint();
+    }
+
+    function parseMoneyInput(el) {
+      const n = parseFloat(el?.value);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    }
+
+    function parseFinalAmountRub() {
+      const raw = (document.getElementById('finalAmount')?.value || '').replace(/\s/g, '').replace('₽', '').replace(',', '.');
+      const n = parseFloat(raw);
+      return Number.isFinite(n) ? n : 0;
+    }
+
+    /** Касса: split amounts если заполнены; иначе вся сумма по finalPaymentMethod (старые записи). */
+    function getBookingCashTransferSplit(booking, bookingRevenue) {
+      const cashAmt = Number(booking?.finalPaymentCash?.amount) || 0;
+      const transferAmt = Number(booking?.finalPaymentTransfer?.amount) || 0;
+      if (cashAmt > 0 || transferAmt > 0) {
+        return { cash: cashAmt, transfer: transferAmt, source: 'split' };
+      }
+      const method = booking?.finalPaymentMethod || 'cash';
+      if (method === 'transfer') {
+        return { cash: 0, transfer: bookingRevenue, source: 'method' };
+      }
+      if (method === 'mixed') {
+        // Без сумм — не угадываем половину; относим к наличным для совместимости отчётов
+        return { cash: bookingRevenue, transfer: 0, source: 'method-mixed-fallback' };
+      }
+      return { cash: bookingRevenue, transfer: 0, source: 'method' };
+    }
+
+    function deriveFinalPaymentMethod(cashAmt, transferAmt, paymentMethodUi, isGiftNote) {
+      if (isGiftNote) return 'cash';
+      if (cashAmt > 0 && transferAmt > 0) return 'mixed';
+      if (transferAmt > 0 && cashAmt <= 0) return 'transfer';
+      if (cashAmt > 0 && transferAmt <= 0) return 'cash';
+      return paymentMethodUi === 'transfer' ? 'transfer' : 'cash';
+    }
+
+    function formatBookingSaveError(error) {
+      const code = String(error?.code || '');
+      const msg = String(error?.message || error || '');
+      if (code.includes('resource-exhausted') || /quota exceeded/i.test(msg)) {
+        return 'Лимит Firebase исчерпан (Quota exceeded). Сохранение сейчас невозможно — нужен сброс дневной квоты или проверка биллинга Blaze в Console → Usage. Пока квота не восстановится, записи не создаются и не сохраняются.';
+      }
+      if (code.includes('permission-denied')) {
+        return 'Нет прав на запись в Firestore. Выйдите и войдите снова.';
+      }
+      if (code.includes('unavailable') || /offline|Backend didn't respond|Could not reach/i.test(msg)) {
+        return 'Нет связи с Firestore. Проверьте интернет и попробуйте ещё раз.';
+      }
+      if (/нет ответа Firebase/i.test(msg)) {
+        return msg;
+      }
+      return 'Не удалось сохранить запись: ' + (msg || 'неизвестная ошибка');
+    }
+
+    function withTimeout(promise, ms, label) {
+      let timer;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`${label}: нет ответа Firebase за ${Math.round(ms / 1000)} с. Часто это квота Firestore или сеть.`));
+        }, ms);
+      });
+      return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+    }
+
+    function updatePaymentSplitHint() {
+      const hint = document.getElementById('paymentSplitHint');
+      if (!hint) return;
+      const cash = parseMoneyInput(document.getElementById('finalPayAmountCash'));
+      const transfer = parseMoneyInput(document.getElementById('finalPayAmountTransfer'));
+      const finalAmt = parseFinalAmountRub();
+      const paid = cash + transfer;
+      if (paid <= 0) {
+        hint.textContent = 'Пока суммы пустые — в отчётах будет выбранный пункт «Если одной суммой».';
+        hint.className = 'text-xs text-gray-600';
+        return;
+      }
+      if (finalAmt > 0 && Math.abs(paid - finalAmt) > 0.5) {
+        hint.textContent = `Нал ${cash.toLocaleString('ru-RU')} + перевод ${transfer.toLocaleString('ru-RU')} = ${paid.toLocaleString('ru-RU')} ₽ (итоговая ${finalAmt.toLocaleString('ru-RU')} ₽ — не совпадает).`;
+        hint.className = 'text-xs text-amber-700 font-medium';
+        return;
+      }
+      hint.textContent = `К кассе: нал ${cash.toLocaleString('ru-RU')} ₽ + перевод ${transfer.toLocaleString('ru-RU')} ₽ = ${paid.toLocaleString('ru-RU')} ₽`;
+      hint.className = 'text-xs text-emerald-700';
     }
 
     async function handleBookingFormSubmit(e) {
       e.preventDefault();
 
       if (!isAdmin) {
-            alert("Требуется авторизация администратора!");
-            showLoginModal();
+        alert("Требуется авторизация администратора!");
+        showLoginModal();
         return;
       }
 
+      const saveBtn = document.getElementById('saveBookingBtn');
+      const saveBtnDefaultHtml = saveBtn ? saveBtn.innerHTML : '';
       const id = bookingIdInput.value;
-        // gift_note — UI-метка списания подарочной карты; в Firestore finalPaymentMethod остаётся cash|transfer
-        const paymentMethodUi = document.getElementById('finalPaymentMethod').value || 'cash';
-        const isGiftNote = paymentMethodUi === 'gift_note';
-        const giftCodeUi = (document.getElementById('giftPayCode')?.value || '').trim().toUpperCase();
-        const giftAmountUi = parseFloat(document.getElementById('giftPayAmount')?.value || '0') || 0;
-        let notesValue = bookingForm.notes.value.trim();
-        if (isGiftNote && giftCodeUi && giftAmountUi > 0) {
-          const giftLine = `Подарочная карта ${giftCodeUi}: −${giftAmountUi.toLocaleString('ru-RU')} ₽ (списано с карты, зарплата не меняется)`;
-          notesValue = notesValue ? `${notesValue}\n${giftLine}` : giftLine;
-        }
-        const bookingData = {
+      // gift_note — UI-метка списания подарочной карты; в Firestore finalPaymentMethod: cash|transfer|mixed
+      const paymentMethodUi = document.getElementById('finalPaymentMethod').value || 'cash';
+      const isGiftNote = paymentMethodUi === 'gift_note';
+      const giftCodeUi = (document.getElementById('giftPayCode')?.value || '').trim().toUpperCase();
+      const giftAmountUi = parseFloat(document.getElementById('giftPayAmount')?.value || '0') || 0;
+      let notesValue = bookingForm.notes.value.trim();
+      if (isGiftNote && giftCodeUi && giftAmountUi > 0) {
+        const giftLine = `Подарочная карта ${giftCodeUi}: −${giftAmountUi.toLocaleString('ru-RU')} ₽ (списано с карты, зарплата не меняется)`;
+        notesValue = notesValue ? `${notesValue}\n${giftLine}` : giftLine;
+      }
+
+      const cashAmt = parseMoneyInput(document.getElementById('finalPayAmountCash'));
+      const transferAmt = parseMoneyInput(document.getElementById('finalPayAmountTransfer'));
+      const derivedMethod = deriveFinalPaymentMethod(cashAmt, transferAmt, paymentMethodUi, isGiftNote);
+
+      const bookingData = {
         clientName: bookingForm.clientName.value.trim(),
         clientPhone: bookingForm.clientPhone.value.trim(),
         bookingDate: bookingForm.bookingDate.value,
         startTime: bookingForm.startTime.value,
         duration: parseFloat(bookingForm.duration.value),
-        selectedServices: Array.from(selectedServices), // Сохраняем выбранные услуги
+        selectedServices: Array.from(selectedServices),
         notes: notesValue,
-        discountPercent: parseFloat(bookingForm.discountPercent.value) || 0, // Сохраняем скидку %
-        discountAmount: parseFloat(bookingForm.discountAmount.value) || 0, // Сохраняем скидку ₽
+        discountPercent: parseFloat(bookingForm.discountPercent.value) || 0,
+        discountAmount: parseFloat(bookingForm.discountAmount.value) || 0,
         prepayment: {
           amount: parseFloat(document.getElementById('prepayAmount').value) || 0,
           method: document.getElementById('prepayMethod').value || '',
           date: document.getElementById('prepayDate').value || ''
         },
-        finalPaymentCash: { // Доплата наличными
-          amount: parseFloat(document.getElementById('finalPayAmountCash').value) || 0,
+        finalPaymentCash: {
+          amount: cashAmt,
           date: document.getElementById('finalPayDateCash').value || ''
         },
-        finalPaymentTransfer: { // Доплата переводом
-          amount: parseFloat(document.getElementById('finalPayAmountTransfer').value) || 0,
+        finalPaymentTransfer: {
+          amount: transferAmt,
           date: document.getElementById('finalPayDateTransfer').value || ''
         },
-        finalPaymentMethod: isGiftNote ? 'cash' : paymentMethodUi,
+        finalPaymentMethod: derivedMethod,
         giftPayment: isGiftNote && giftCodeUi && giftAmountUi > 0 ? {
           publicCode: giftCodeUi,
           amount: giftAmountUi,
@@ -4127,49 +4230,60 @@
         } : null
       };
 
-        // --- Валидация ---
-        if (!bookingData.clientName) {
+      // --- Валидация ---
+      if (!bookingData.clientName) {
         alert('Пожалуйста, введите имя клиента.');
-      bookingForm.clientName.focus();
+        bookingForm.clientName.focus();
         return;
       }
-        // Валидация номера телефона (должно быть 11 цифр после +7)
-        const phoneDigits = bookingData.clientPhone.replace(/\D/g, '');
-        if (!bookingData.clientPhone || !(phoneDigits.length === 11 && phoneDigits.startsWith('7'))) {
-            alert('Пожалуйста, введите корректный номер телефона в формате +7 (XXX) XXX-XX-XX.');
-            bookingForm.clientPhone.focus();
+      const phoneDigits = bookingData.clientPhone.replace(/\D/g, '');
+      if (!bookingData.clientPhone || !(phoneDigits.length === 11 && phoneDigits.startsWith('7'))) {
+        alert('Пожалуйста, введите корректный номер телефона в формате +7 (XXX) XXX-XX-XX.');
+        bookingForm.clientPhone.focus();
         return;
       }
-         if (!bookingData.bookingDate) {
+      if (!bookingData.bookingDate) {
         alert('Пожалуйста, выберите дату.');
-            bookingForm.bookingDate.focus();
+        bookingForm.bookingDate.focus();
         return;
       }
-        if (!bookingData.startTime) {
+      if (!bookingData.startTime) {
         alert('Пожалуйста, выберите время начала.');
-            bookingForm.startTime.focus();
+        bookingForm.startTime.focus();
         return;
       }
-        if (isNaN(bookingData.duration) || bookingData.duration <= 0) {
-            alert('Пожалуйста, выберите корректную длительность.');
-            bookingForm.duration.focus();
-            return;
-        }
-        // ----------------
+      if (isNaN(bookingData.duration) || bookingData.duration <= 0) {
+        alert('Пожалуйста, выберите корректную длительность.');
+        bookingForm.duration.focus();
+        return;
+      }
+
+      const paidSum = cashAmt + transferAmt;
+      const finalAmt = parseFinalAmountRub();
+      if (paidSum > 0 && finalAmt > 0 && Math.abs(paidSum - finalAmt) > 0.5) {
+        const ok = confirm(
+          `Оплата ${paidSum.toLocaleString('ru-RU')} ₽ (нал ${cashAmt.toLocaleString('ru-RU')} + перевод ${transferAmt.toLocaleString('ru-RU')}) не равна итоговой ${finalAmt.toLocaleString('ru-RU')} ₽.\n\nСохранить всё равно?`
+        );
+        if (!ok) return;
+      }
+      // ----------------
+
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = 'Сохранение…';
+      }
 
       try {
         let savedBookingId = id || null;
         if (id) {
-          // Обновление существующей записи
-                await updateDoc(doc(db, "bookings", id), bookingData);
+          await withTimeout(updateDoc(doc(db, "bookings", id), bookingData), 12000, 'Сохранение записи');
         } else {
-          // Добавление новой записи
-                const createdRef = await addDoc(collection(db, "bookings"), bookingData);
-                savedBookingId = createdRef.id;
+          const createdRef = await withTimeout(addDoc(collection(db, "bookings"), bookingData), 12000, 'Создание записи');
+          savedBookingId = createdRef.id;
         }
         if (typeof window.__vrlGiftPaymentCapture === 'function' && bookingData.giftPayment) {
           try {
-            await window.__vrlGiftPaymentCapture(savedBookingId);
+            await withTimeout(window.__vrlGiftPaymentCapture(savedBookingId), 12000, 'Списание подарочной карты');
           } catch (giftErr) {
             console.error('Gift redeem after booking save failed:', giftErr);
             alert('Запись сохранена, но списание подарочной карты не удалось: ' + (giftErr.message || giftErr));
@@ -4178,9 +4292,14 @@
         bookingModal.classList.add('hidden');
         document.body.classList.remove('modal-open');
       } catch (error) {
-            console.error("Ошибка сохранения бронирования:", error);
-            alert("Не удалось сохранить запись. Пожалуйста, попробуйте еще раз.");
+        console.error("Ошибка сохранения бронирования:", error);
+        alert(formatBookingSaveError(error));
+      } finally {
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.innerHTML = saveBtnDefaultHtml || 'Сохранить запись';
         }
+      }
     }
 
     async function deleteBooking(id) {
@@ -5087,12 +5206,16 @@
                 bookingRevenue = Math.max(0, bookingRevenue - booking.discountAmount);
               }
               
-              // Определяем, фактическая это выручка или планируемая
-              const paymentMethod = booking.finalPaymentMethod || 'cash';
+              // Касса: split (нал+перевод) если заполнен; иначе legacy finalPaymentMethod
+              const split = getBookingCashTransferSplit(booking, bookingRevenue);
               if (bookingDate <= today) {
                 actualRevenue += bookingRevenue;
-                if (paymentMethod === 'cash') actualRevenueCash += bookingRevenue;
-                else actualRevenueTransfer += bookingRevenue;
+                actualRevenueCash += split.cash;
+                actualRevenueTransfer += split.transfer;
+                // Если split сумм меньше/больше выручки услуг — не раздуваем total; отчёт по методам = split
+                if (split.source === 'split' && (split.cash + split.transfer) > 0 && Math.abs((split.cash + split.transfer) - bookingRevenue) > 0.5) {
+                  // total выручки услуг уже в actualRevenue; касса отдельно по факту оплаты
+                }
               } else {
                 plannedRevenue += bookingRevenue;
               }
@@ -5101,17 +5224,14 @@
               if (!revenueByDay[booking.bookingDate]) {
                 revenueByDay[booking.bookingDate] = {
                   revenue: bookingRevenue,
-                  cashRevenue: paymentMethod === 'cash' ? bookingRevenue : 0,
-                  transferRevenue: paymentMethod === 'transfer' ? bookingRevenue : 0,
+                  cashRevenue: split.cash,
+                  transferRevenue: split.transfer,
                   isPlanned: bookingDate > today
                 };
               } else {
                 revenueByDay[booking.bookingDate].revenue += bookingRevenue;
-                if (paymentMethod === 'cash') {
-                  revenueByDay[booking.bookingDate].cashRevenue += bookingRevenue;
-                } else {
-                  revenueByDay[booking.bookingDate].transferRevenue += bookingRevenue;
-                }
+                revenueByDay[booking.bookingDate].cashRevenue += split.cash;
+                revenueByDay[booking.bookingDate].transferRevenue += split.transfer;
               }
             }
           } catch (e) {
@@ -5480,13 +5600,10 @@
                               finalBookingAmount = Math.max(0, bookingTotalAmount - discountAmount);
                             }
 
-                            const paymentMethod = booking.finalPaymentMethod || 'cash';
+                            const split = getBookingCashTransferSplit(booking, finalBookingAmount);
                             revenueByDay[dateStr].total += finalBookingAmount;
-                            if (paymentMethod === 'transfer') {
-                                revenueByDay[dateStr].transfer += finalBookingAmount;
-                            } else {
-                                revenueByDay[dateStr].cash += finalBookingAmount;
-                            }
+                            revenueByDay[dateStr].cash += split.cash;
+                            revenueByDay[dateStr].transfer += split.transfer;
                        }
                    });
 
@@ -5779,6 +5896,9 @@
 
       // --- Модальное окно бронирования клиента ---
       bookingForm.addEventListener('submit', handleBookingFormSubmit);
+      ['finalPayAmountCash', 'finalPayAmountTransfer'].forEach((fieldId) => {
+        document.getElementById(fieldId)?.addEventListener('input', updatePaymentSplitHint);
+      });
       closeModalBtn.addEventListener('click', () => { bookingModal.classList.add('hidden'); document.body.classList.remove('modal-open'); });
       deleteBookingBtn.addEventListener('click', () => {
          const id = bookingIdInput.value;
@@ -5987,6 +6107,7 @@
       // Обновляем отображение
       document.getElementById('totalAmount').value = `${total.toLocaleString('ru-RU')} ₽`;
       document.getElementById('finalAmount').value = `${finalAmount.toLocaleString('ru-RU')} ₽`;
+      if (typeof updatePaymentSplitHint === 'function') updatePaymentSplitHint();
     }
 
     // === Инициализация приложения ===
@@ -6704,7 +6825,15 @@
                   <div class="grid grid-cols-3 gap-x-4 text-sm mt-3 pt-3 border-t border-gray-100">
                     <div><span class="font-medium">Сумма:</span> ${totalAmount.toLocaleString('ru-RU')} ₽</div>
                     <div><span class="font-medium">Скидка:</span> ${discountText}</div>
-                    <div><span class="font-medium">Итоговая:</span> ${finalAmount.toLocaleString('ru-RU', { maximumFractionDigits: 0 })} ₽ (${(b.finalPaymentMethod === 'transfer' ? 'Перевод' : 'Наличные')})</div>
+                    <div><span class="font-medium">Итоговая:</span> ${finalAmount.toLocaleString('ru-RU', { maximumFractionDigits: 0 })} ₽ (${(() => {
+                      const s = getBookingCashTransferSplit(b, finalAmount);
+                      if (s.source === 'split' && s.cash > 0 && s.transfer > 0) {
+                        return `нал ${s.cash.toLocaleString('ru-RU')} + перевод ${s.transfer.toLocaleString('ru-RU')}`;
+                      }
+                      if (s.transfer > 0 && s.cash <= 0) return 'Перевод';
+                      if (b.finalPaymentMethod === 'mixed') return 'Смешанная';
+                      return b.finalPaymentMethod === 'transfer' ? 'Перевод' : 'Наличные';
+                    })()})</div>
                   </div>
                   <div class="text-xs text-gray-600 space-y-1 mt-1">
                     <div><span class="font-medium">Предоплата:</span> ${b.prepayment && b.prepayment.amount ? `${b.prepayment.amount.toLocaleString('ru-RU')} ₽ (${b.prepayment.method === 'cash' ? 'нал' : 'перевод'})${b.prepayment.date ? ' от ' + new Date(b.prepayment.date).toLocaleDateString('ru-RU', {day: '2-digit', month: 'short'}) : ''}` : '-'}</div>
