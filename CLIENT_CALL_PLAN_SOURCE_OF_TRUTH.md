@@ -1,6 +1,6 @@
 # Клиентский обзвон — Source of Truth
 
-**Статус:** CRM UI + схема Firestore + Telegram notify (2026-12-01).  
+**Статус:** CRM UI + генерация очереди + схема Firestore + Telegram notify (2026-12-01).  
 **CRM live:** https://vr-lounge.github.io/-/  
 **Бот:** `@vr_lounge33_bot` → `ADMIN_GROUP_ID` («VR LOUNGE | РАБОТА»)  
 **Firebase:** `vr-lounge33` (Spark; Blaze без HITL не включать)  
@@ -19,7 +19,18 @@
 
 **Почему не только поля на `clients`:** очередь дня, хвосты смены, «Взять в работу» и статусы звонка живут отдельно от профиля; `clients` обновляется при сохранении результата (ДР / мессенджеры / комментарий).
 
-**Квота:** ≥ **5** контактов на каждого админа из `adminAssignments` на дату (main + helper). Незакрытое → `carriedFromDate` + хвост следующей смены (генерирует CRM при открытии плана; бот только уведомляет).
+**Квота:** ≥ **5** новых контактов на каждого админа из `adminAssignments` на дату (main + helper).  
+Незакрытое (`pending` / `taken_over`) → хвост следующей смены (`carriedFromDate` + `previousAssigneeId`), **поверх** квоты.
+
+**Генерация (оба контура, одна логика):** `call-plan-queue.js` → пишет `callPlans/{date}` + `callTasks`.
+
+| Кто | Когда |
+|-----|--------|
+| **CRM** | Кнопка «Собрать план на сегодня»; авто при входе в «Клиенты», если плана нет (идемпотентно) |
+| **Бот** | `/callplan` если плана нет — сначала собрать, потом notify; polling listener тоже `autoGenerate` |
+
+Идемпотентность: если `callPlans/{date}` уже есть и в `assignments` есть `taskIds` — **не** пересобирать (кроме явного force / кнопки «Собрать»).  
+Cooldown свежей очереди: **14 дней** после закрытого статуса; `dead` — навсегда вне очереди.
 
 ---
 
@@ -92,8 +103,8 @@
 ### Смена
 
 Источник смены: `adminAssignments/{YYYY-MM-DD}` → `mainAdminId`, `helperAdminId` → имена из `admins`.  
-**CRM** создаёт/обновляет `callPlans` + `callTasks` (нарезка ≥5, хвосты, статусы).  
-**Бот** читает готовый план и шлёт **одно** сообщение в группу (см. § Telegram).
+**CRM и бот** умеют создать `callPlans` + `callTasks` (нарезка ≥5, хвосты).  
+После появления плана бот шлёт **одно** сообщение в группу (см. § Telegram). При пересборке `notifiedAt` / `telegramNotifiedAt` **не** затираются (merge).
 
 ---
 
@@ -114,12 +125,14 @@
 
 1. Заголовок «План обзвона на сегодня»
 2. Кто в смене + прогресс **X/5** на человека
-3. Список карточек задач (порядок из `taskIds`)
-4. Хвосты (`carriedFromDate`) помечены
-5. «Взять в работу» → `taken_over` + смена assignee
-6. Ссылка/панель «что сказать» (тезисы с сайта; без ночной смены / без GTA5 VR)
-7. Модалка результата + ДР детей / рекомендация → `callTasks` + `clients`
+3. Кнопка **«Собрать план на сегодня»** + «Обновить план»
+4. Список карточек задач (порядок из `taskIds`)
+5. Хвосты (`carriedFromDate`) помечены
+6. «Взять в работу» → `taken_over` + смена assignee
+7. Ссылка/панель «что сказать» (тезисы с сайта; без ночной смены / без GTA5 VR)
+8. Модалка результата + ДР детей / рекомендация → `callTasks` + `clients`
 
+Авто: при открытии «Клиенты», если смена есть и плана нет — CRM сама собирает очередь.  
 Пустые состояния — человеческим языком (нет смены / план ещё не собран / квота).
 
 ---
@@ -142,11 +155,12 @@
 
 | Файл | Роль |
 |------|------|
-| `call-plan.js` | UI + Firestore R/W задач (Spark-safe) |
+| `call-plan-queue.js` | чистая нарезка очереди (CRM + bot) |
+| `call-plan.js` | UI + генерация + R/W задач (Spark-safe) |
 | `index.html` | контейнер `#callPlanToday`, init модуля |
 | `firestore.rules` | `callPlans`, `callTasks` — auth read/write |
 | `CLIENT_CALL_PLAN_SOURCE_OF_TRUTH.md` | этот канон |
-| `telegram-bot.js` | notify плана в `ADMIN_GROUP_ID` + `/callplan` (не зона CRM UI) |
+| `telegram-bot.js` | генерация (если пусто) + notify в `ADMIN_GROUP_ID` + `/callplan` |
 
 ---
 
@@ -165,10 +179,10 @@
 
 | Триггер | Когда |
 |---------|--------|
-| `setupCallPlanListener` | ~каждые 2 мин: есть `callPlans/{сегодня}` без notify → отправить; после успеха — skip в памяти до смены даты |
-| `/callplan` | админ: план на сегодня в группу |
+| `setupCallPlanListener` | ~каждые 2 мин: если плана нет — `ensureCallPlanGenerated`; затем notify; после успеха — skip в памяти до смены даты |
+| `/callplan` | админ: если плана нет — собрать, затем в группу |
 | `/callplan YYYY-MM-DD` | конкретная дата |
-| `/callplan force` / `/callplan DATE force` | принудительный повтор |
+| `/callplan force` / `/callplan DATE force` | принудительный повтор notify (не пересборка очереди) |
 
 Cloud Functions cron для обзвона **не** используем (Spark).
 
@@ -200,8 +214,9 @@ Render Web Service → `node telegram-bot.js` (`DEPLOY_RENDER.md`). После p
 
 | Кто | Что |
 |-----|-----|
-| CRM (`call-plan.js` / UI) | очередь, ≥5, хвосты, статусы, обновление `clients` |
-| Бот (`telegram-bot.js`) | `buildCallPlanMessage` + `sendCallPlanNotification` → `ADMIN_GROUP_ID` |
+| Очередь (`call-plan-queue.js`) | нарезка ≥5 + хвосты (единый алгоритм) |
+| CRM (`call-plan.js` / UI) | генерация + статусы + обновление `clients` |
+| Бот (`telegram-bot.js`) | генерация если пусто + `buildCallPlanMessage` + notify → `ADMIN_GROUP_ID` |
 | Functions | не обязательны для v1 обзвона |
 
 **CRM и bot обязаны совпадать с полями §2 без алиасов статусов.**

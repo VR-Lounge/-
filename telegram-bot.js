@@ -1450,6 +1450,8 @@ bot.onText(/\/help/, async (msg) => {
 /newbooking - Создать новую запись (открывает Mini App)
 /register - Зарегистрировать клиента
 /giftlink VRL-XXXXXX - отправить клиенту ссылку на подарочную карту
+/callplan - план обзвона в рабочую группу (сегодня)
+/callplan force - отправить план ещё раз
 /help - Показать эту справку
 
 Функции администратора:
@@ -1458,6 +1460,7 @@ bot.onText(/\/help/, async (msg) => {
 • Управление клиентами
 • Рассылки клиентам
 • Уведомления о событиях в группе администраторов
+• План обзвона дня в группу «РАБОТА»
 • После activate карты — авто-доставка ссылки (или текст «отправь вручную»)
 
 После регистрации клиентов они будут автоматически получать:
@@ -1519,6 +1522,8 @@ bot.onText(/^Помощь$/i, async (msg) => {
 /newbooking - Создать новую запись (открывает Mini App)
 /register - Зарегистрировать клиента
 /giftlink VRL-XXXXXX - ссылка на подарочную карту клиенту
+/callplan - план обзвона в рабочую группу
+/callplan force - повторная отправка плана
 /help - Показать эту справку
 
 Функции администратора:
@@ -1527,6 +1532,8 @@ bot.onText(/^Помощь$/i, async (msg) => {
 • Управление клиентами
 • Рассылки клиентам
 • Уведомления о событиях в группе администраторов
+• План обзвона дня в группу «РАБОТА»
+• После activate карты — авто-доставка ссылки (или текст «отправь вручную»)
 
 После регистрации клиентов они будут автоматически получать:
 • Напоминания о предстоящих записях (за 1 день и за 3 часа)
@@ -2857,6 +2864,488 @@ async function deliverGiftCardLink(card, cardId, opts = {}) {
   return { ok: false, deliveredTo: null, link };
 }
 
+// ============================================
+// ПЛАН ОБЗВОНА → рабочая группа (ADMIN_GROUP_ID)
+// Канон: CLIENT_CALL_PLAN_SOURCE_OF_TRUTH.md
+// ============================================
+
+const CALL_PLAN_CRM_URL = 'https://vr-lounge.github.io/-/';
+const OPEN_CALL_STATUSES = new Set(['pending', 'no_answer', 'callback', 'warm']);
+const CALL_PLAN_OPEN_STATUSES = new Set(['pending', 'taken_over']);
+let callPlanQueueModulePromise = null;
+
+async function loadCallPlanQueueModule() {
+  if (!callPlanQueueModulePromise) {
+    callPlanQueueModulePromise = import('./call-plan-queue.js');
+  }
+  return callPlanQueueModulePromise;
+}
+
+function getMoscowDateString(date = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Moscow',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+function formatCallPlanHumanDate(planDate) {
+  try {
+    const [y, m, d] = String(planDate).split('-').map(Number);
+    if (!y || !m || !d) return planDate;
+    const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    return dt.toLocaleDateString('ru-RU', {
+      day: 'numeric',
+      month: 'long',
+      weekday: 'long',
+      timeZone: 'UTC',
+    });
+  } catch (_) {
+    return planDate;
+  }
+}
+
+function formatPhoneDigitsForCallPlan(digits) {
+  const d = String(digits || '').replace(/\D/g, '');
+  if (d.length === 11) {
+    return `+${d[0]} (${d.slice(1, 4)}) ${d.slice(4, 7)}-${d.slice(7, 9)}-${d.slice(9)}`;
+  }
+  if (d.length === 10) {
+    return `+7 (${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6, 8)}-${d.slice(8)}`;
+  }
+  return digits || '—';
+}
+
+function formatCarriedFromShort(carriedFromDate) {
+  if (!carriedFromDate) return '';
+  const parts = String(carriedFromDate).split('-');
+  if (parts.length !== 3) return `с ${carriedFromDate}`;
+  return `с ${parts[2]}.${parts[1]}`;
+}
+
+function callTaskStatusSuffix(status) {
+  switch (status) {
+    case 'pending':
+      return '';
+    case 'done':
+      return ' · дозвонились';
+    case 'no_answer':
+      return ' · не взяли';
+    case 'dead':
+      return ' · номер не работает';
+    case 'callback':
+      return ' · перезвонить';
+    case 'warm':
+      return ' · тёплый';
+    case 'booked':
+      return ' · запись / карта';
+    case 'taken_over':
+      return ' · взял другой';
+    default: {
+      const _exhaustive = status;
+      return _exhaustive ? ` · ${status}` : '';
+    }
+  }
+}
+
+async function loadCallTasksByIds(taskIds) {
+  const ids = Array.from(new Set((taskIds || []).filter(Boolean)));
+  const byId = new Map();
+  const chunkSize = 10;
+  for (let i = 0; i < ids.length; i += chunkSize) {
+    const chunk = ids.slice(i, i + chunkSize);
+    const refs = chunk.map((id) => db.collection('callTasks').doc(id));
+    const snaps = await db.getAll(...refs);
+    snaps.forEach((snap) => {
+      if (snap.exists) {
+        byId.set(snap.id, { id: snap.id, ...snap.data() });
+      }
+    });
+  }
+  return byId;
+}
+
+/**
+ * Собирает человекочитаемый текст плана обзвона на дату.
+ * @param {string} planDate YYYY-MM-DD
+ * @param {object} planDoc данные callPlans/{date}
+ */
+async function buildCallPlanMessage(planDate, planDoc) {
+  const assignments = Array.isArray(planDoc?.assignments) ? planDoc.assignments : [];
+  const allTaskIds = assignments.flatMap((a) => (Array.isArray(a.taskIds) ? a.taskIds : []));
+  const tasksById = await loadCallTasksByIds(allTaskIds);
+
+  const humanDate = formatCallPlanHumanDate(planDate);
+  const shiftNames = assignments
+    .map((a) => a.adminName || 'Админ')
+    .filter(Boolean);
+
+  let message = `📞 План обзвона на ${humanDate}\n`;
+  if (shiftNames.length) {
+    message += `\nНа смене: ${shiftNames.join(', ')}\n`;
+  } else {
+    message += `\nНа смене пока никого нет в плане — проверьте график в CRM.\n`;
+  }
+
+  if (!assignments.length) {
+    message += `\nКонтактов в плане ещё нет.\n`;
+  }
+
+  for (const assignment of assignments) {
+    const adminName = assignment.adminName || 'Админ';
+    const taskIds = Array.isArray(assignment.taskIds) ? assignment.taskIds : [];
+    const tasks = taskIds
+      .map((id) => tasksById.get(id))
+      .filter(Boolean);
+
+    const fresh = tasks.filter((t) => !t.carriedFromDate);
+    const carried = tasks.filter((t) => !!t.carriedFromDate);
+
+    message += `\n—— ${adminName} ——\n`;
+
+    if (!tasks.length) {
+      message += `Пока без контактов.\n`;
+      continue;
+    }
+
+    if (fresh.length) {
+      fresh.forEach((task, idx) => {
+        const phone = formatPhoneDigitsForCallPlan(task.phoneDigits || task.clientPhone);
+        const name = task.clientName || 'Клиент';
+        message += `${idx + 1}. ${name} · ${phone}${callTaskStatusSuffix(task.status)}\n`;
+      });
+    } else {
+      message += `Новых на сегодня нет.\n`;
+    }
+
+    if (carried.length) {
+      message += `Хвост с прошлых смен:\n`;
+      carried.forEach((task) => {
+        const phone = formatPhoneDigitsForCallPlan(task.phoneDigits || task.clientPhone);
+        const name = task.clientName || 'Клиент';
+        const from = formatCarriedFromShort(task.carriedFromDate);
+        const openHint = OPEN_CALL_STATUSES.has(task.status) ? '' : callTaskStatusSuffix(task.status);
+        message += `• ${name} · ${phone}${from ? ` (${from})` : ''}${openHint}\n`;
+      });
+    }
+  }
+
+  message += `\nОткрыть в CRM: ${CALL_PLAN_CRM_URL}`;
+  message += `\nПовторить: /callplan force`;
+  return message.trim();
+}
+
+/**
+ * Смена на дату: adminAssignments/{date} → main + helper.
+ */
+async function loadShiftPeopleForCallPlan(planDate) {
+  const assignSnap = await db.collection('adminAssignments').doc(planDate).get();
+  if (!assignSnap.exists) {
+    return { assignment: null, people: [] };
+  }
+  const row = assignSnap.data() || {};
+  const people = [];
+  const pushAdmin = async (adminId, role, fallbackName) => {
+    if (!adminId) return;
+    let adminName = fallbackName;
+    try {
+      const aSnap = await db.collection('admins').doc(adminId).get();
+      if (aSnap.exists) {
+        adminName = aSnap.data().name || fallbackName;
+      }
+    } catch (_) {
+      /* keep fallback */
+    }
+    people.push({ adminId, adminName, role });
+  };
+  await pushAdmin(row.mainAdminId, 'main', 'Основной');
+  await pushAdmin(row.helperAdminId, 'helper', 'Помощник');
+  return { assignment: row, people };
+}
+
+async function fetchOpenPastCallTasks(planDate) {
+  const open = [];
+  for (const status of CALL_PLAN_OPEN_STATUSES) {
+    const snap = await db.collection('callTasks').where('status', '==', status).get();
+    snap.docs.forEach((d) => {
+      const data = d.data() || {};
+      if (String(data.planDate || '') < planDate) {
+        open.push({ id: d.id, ...data });
+      }
+    });
+  }
+  return open;
+}
+
+async function fetchRecentCallTasks(planDate, cooldownDays) {
+  const { shiftDateByDays } = await loadCallPlanQueueModule();
+  const cutoff = shiftDateByDays(planDate, -cooldownDays);
+  const snap = await db.collection('callTasks').where('planDate', '>=', cutoff).get();
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+
+/**
+ * Идемпотентная генерация callPlans/{date} + callTasks (Admin SDK).
+ * Если план уже есть с taskIds — не пересобирает (кроме force).
+ */
+async function ensureCallPlanGenerated(planDate, opts = {}) {
+  const force = !!opts.force;
+  const dateKey = String(planDate || getMoscowDateString()).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+    return { ok: false, reason: 'bad_date' };
+  }
+
+  const planRef = db.collection('callPlans').doc(dateKey);
+  const existing = await planRef.get();
+  if (existing.exists && !force) {
+    const data = existing.data() || {};
+    const hasTasks =
+      Array.isArray(data.assignments) &&
+      data.assignments.some((a) => Array.isArray(a.taskIds) && a.taskIds.length);
+    if (hasTasks) {
+      return { ok: true, reason: 'exists', plan: data };
+    }
+  }
+
+  const { people, assignment } = await loadShiftPeopleForCallPlan(dateKey);
+  if (!assignment || !people.length) {
+    return { ok: false, reason: 'no_shift' };
+  }
+
+  const queue = await loadCallPlanQueueModule();
+  const clientsSnap = await db.collection('clients').get();
+  const clients = clientsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const pastOpenTasks = await fetchOpenPastCallTasks(dateKey);
+  const recentTasks = await fetchRecentCallTasks(dateKey, queue.CALL_RECENT_COOLDOWN_DAYS);
+
+  const built = queue.buildDailyCallPlan({
+    planDate: dateKey,
+    people,
+    clients,
+    pastOpenTasks,
+    recentTasks,
+    quota: queue.CALL_QUOTA_PER_ADMIN,
+    source: 'bot',
+  });
+
+  if (!built.ok) {
+    return { ok: false, reason: built.reason || 'build_failed' };
+  }
+
+  const batch = db.batch();
+  const ts = admin.firestore.FieldValue.serverTimestamp();
+  const prev = existing.exists ? existing.data() || {} : {};
+  const planPayload = {
+    date: dateKey,
+    assignments: built.plan.assignments,
+    source: 'bot',
+    updatedAt: ts,
+  };
+  if (!prev.createdAt) planPayload.createdAt = ts;
+  // merge: сохранить notifiedAt / telegramNotifiedAt при пересборке
+  batch.set(planRef, planPayload, { merge: true });
+  for (const task of built.tasks) {
+    const { id, ...rest } = task;
+    batch.set(db.collection('callTasks').doc(id), {
+      ...rest,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  }
+  await batch.commit();
+  console.log(
+    `📞 Сгенерирован callPlans/${dateKey}: tasks=${built.tasks.length}, carried=${built.meta?.carriedCount || 0}`
+  );
+  return {
+    ok: true,
+    reason: built.tasks.length ? 'created' : 'empty_queue',
+    plan: built.plan,
+    meta: built.meta,
+  };
+}
+
+/**
+ * Отправляет план в ADMIN_GROUP_ID. Без force не дублирует тот же planDate.
+ * @returns {{ ok: boolean, reason?: string, message?: string }}
+ */
+async function sendCallPlanNotification(planDate, opts = {}) {
+  const force = !!opts.force;
+  const autoGenerate = opts.autoGenerate !== false;
+  const dateKey = String(planDate || getMoscowDateString()).trim();
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+    return { ok: false, reason: 'bad_date' };
+  }
+
+  let planRef = db.collection('callPlans').doc(dateKey);
+  let planSnap = await planRef.get();
+  if (!planSnap.exists && autoGenerate) {
+    const gen = await ensureCallPlanGenerated(dateKey, { force: false });
+    if (gen.ok) {
+      planSnap = await planRef.get();
+    } else if (gen.reason === 'no_shift') {
+      return { ok: false, reason: 'no_shift' };
+    }
+  }
+  if (!planSnap.exists) {
+    return { ok: false, reason: 'missing' };
+  }
+
+  const plan = planSnap.data() || {};
+  // Идемпотентность: notifiedAt (канон SoT) или telegramNotifiedAt (alias)
+  if ((plan.notifiedAt || plan.telegramNotifiedAt) && !force) {
+    return { ok: false, reason: 'already_sent' };
+  }
+
+  const message = await buildCallPlanMessage(dateKey, plan);
+  const sent = await sendNotificationToAdmins(message);
+  if (!sent) {
+    return { ok: false, reason: 'send_failed', message };
+  }
+
+  try {
+    const ts = admin.firestore.FieldValue.serverTimestamp();
+    await planRef.set(
+      {
+        notifiedAt: ts,
+        telegramNotifiedAt: ts,
+        telegramNotifiedForce: force,
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    console.error('❌ Не удалось записать notifiedAt для callPlans/' + dateKey, err.message || err);
+  }
+
+  return { ok: true, reason: 'sent', message };
+}
+
+/** Polling: когда CRM создала callPlans/{сегодня} — одно уведомление в группу */
+function setupCallPlanListener() {
+  console.log('📞 Настройка слушателя плана обзвона (callPlans)...');
+  const notifiedMemory = new Set();
+  const INTERVAL_MS = 2 * 60 * 1000;
+
+  const tick = async () => {
+    const today = getMoscowDateString();
+    if (notifiedMemory.has(today)) {
+      return;
+    }
+    try {
+      const result = await sendCallPlanNotification(today, { force: false, autoGenerate: true });
+      if (result.ok) {
+        notifiedMemory.add(today);
+        console.log(`✅ План обзвона ${today} отправлен в группу`);
+      } else if (result.reason === 'already_sent') {
+        notifiedMemory.add(today);
+      } else if (result.reason === 'missing' || result.reason === 'no_shift') {
+        // Нет смены / пусто — ждём следующий тик
+      } else if (result.reason === 'send_failed') {
+        console.error(`❌ Не удалось отправить план обзвона ${today}`);
+      }
+    } catch (error) {
+      if (error.code !== 5 && error.code !== 9) {
+        console.error('❌ Ошибка слушателя callPlans:', error.message || error);
+      }
+    }
+  };
+
+  setTimeout(tick, 20 * 1000);
+  setInterval(tick, INTERVAL_MS);
+}
+
+// /callplan [YYYY-MM-DD] [force] — админы: план обзвона в рабочую группу
+bot.onText(/\/callplan(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
+  const chatId = msg.chat.id;
+  const userId = msg.from.id.toString();
+  const role = await getUserRole(userId);
+  if (role !== 'admin') {
+    await bot.sendMessage(
+      chatId,
+      '❌ Команда только для администраторов.\nИспользование: /callplan  или  /callplan force'
+    );
+    return;
+  }
+
+  const raw = String((match && match[1]) || '').trim();
+  const tokens = raw.split(/\s+/).filter(Boolean);
+  let planDate = getMoscowDateString();
+  let force = false;
+  for (const token of tokens) {
+    const lower = token.toLowerCase();
+    if (lower === 'force' || lower === 'повтор' || lower === 'again') {
+      force = true;
+      continue;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(token)) {
+      planDate = token;
+    }
+  }
+
+  try {
+    // Если плана нет — сначала собрать очередь, потом уведомить группу
+    if (!force) {
+      const planSnap = await db.collection('callPlans').doc(planDate).get();
+      if (!planSnap.exists) {
+        await bot.sendMessage(chatId, `Собираю план на ${planDate}…`);
+        const gen = await ensureCallPlanGenerated(planDate, { force: false });
+        if (!gen.ok && gen.reason === 'no_shift') {
+          await bot.sendMessage(
+            chatId,
+            `На ${planDate} в графике никого нет.\nСначала назначьте смену в CRM → График.`
+          );
+          return;
+        }
+        if (!gen.ok) {
+          await bot.sendMessage(chatId, `Не удалось собрать план (${gen.reason || 'ошибка'}).`);
+          return;
+        }
+      }
+    }
+
+    const result = await sendCallPlanNotification(planDate, { force, autoGenerate: true });
+    if (result.ok) {
+      await bot.sendMessage(
+        chatId,
+        force
+          ? `✅ План на ${planDate} снова отправлен в рабочую группу.`
+          : `✅ План на ${planDate} отправлен в рабочую группу.`
+      );
+      return;
+    }
+    if (result.reason === 'already_sent') {
+      await bot.sendMessage(
+        chatId,
+        `План на ${planDate} уже был в группе.\nЧтобы отправить ещё раз: /callplan ${planDate} force`
+      );
+      return;
+    }
+    if (result.reason === 'no_shift') {
+      await bot.sendMessage(
+        chatId,
+        `На ${planDate} в графике никого нет.\nСначала назначьте смену в CRM → График.`
+      );
+      return;
+    }
+    if (result.reason === 'missing') {
+      await bot.sendMessage(
+        chatId,
+        `Не удалось получить план на ${planDate}.\nCRM → Клиенты → «Собрать план на сегодня», затем /callplan.`
+      );
+      return;
+    }
+    if (result.reason === 'bad_date') {
+      await bot.sendMessage(chatId, 'Дата должна быть в формате YYYY-MM-DD.\nПример: /callplan 2026-12-01');
+      return;
+    }
+    await bot.sendMessage(chatId, 'Не удалось отправить план в группу. Проверьте логи бота и ADMIN_GROUP_ID.');
+  } catch (err) {
+    console.error('/callplan error:', err);
+    await bot.sendMessage(chatId, 'Ошибка: ' + (err.message || err));
+  }
+});
+
 // Слушатель заявок на подарочные карты (тот же ADMIN_GROUP_ID)
 function setupNewGiftCardListener() {
   console.log('🎁 Настройка слушателя подарочных карт...');
@@ -3040,6 +3529,7 @@ bot.onText(/\/giftlink(?:\s+|_)?([A-Za-z0-9\-]+)?/i, async (msg, match) => {
 
 setupNewGiftCardListener();
 setupGiftCardDeliveryListener();
+setupCallPlanListener();
 
 bot.on('polling_error', (error) => {
   console.error('❌ Ошибка polling:', error.message);

@@ -2371,6 +2371,9 @@
             <button type="button" data-call-script-toggle class="text-sm font-medium text-blue-600 hover:text-blue-800">
               что сказать
             </button>
+            <button type="button" data-call-build class="inline-flex items-center px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">
+              <i class="fas fa-list-ul mr-1.5"></i>Собрать план на сегодня
+            </button>
             <button type="button" data-call-refresh class="inline-flex items-center px-3 py-1.5 rounded-xl border border-gray-300 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50">
               <i class="fas fa-sync-alt mr-1.5"></i>Обновить план
             </button>
@@ -2663,7 +2666,7 @@
   <!-- Firebase и основная логика приложения -->
   <script type="module">
     import { initGiftCardsCrm } from './gift-cards.js?v=20261130-quota';
-    import { initCallPlanCrm } from './call-plan.js?v=20261201-callplan';
+    import { initCallPlanCrm } from './call-plan.js?v=20261201-callplan-gen';
 
     let expenseSalaryBasis = null;
     let expenseSalaryBaseAmount = 0;
@@ -6730,9 +6733,13 @@
         getUid: () => (auth.currentUser && auth.currentUser.uid) || null,
         getAdmins: () => admins,
         getAdminAssignments: () => adminAssignments,
+        getClients: () => clientsData,
         ensureShiftData: async () => {
           await fetchAdminsOnce(false);
           await fetchAdminAssignmentsOnce(false);
+        },
+        ensureClientsData: async () => {
+          await renderClientsDatabase({ force: false });
         }
       });
       window.__callPlanApi = callPlanApi;

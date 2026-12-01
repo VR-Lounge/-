@@ -10,12 +10,22 @@ import {
   getDoc,
   getDocs,
   updateDoc,
+  setDoc,
+  writeBatch,
   query,
   where,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import {
+  CALL_QUOTA_PER_ADMIN as QUEUE_QUOTA,
+  CALL_OPEN_STATUSES,
+  CALL_RECENT_COOLDOWN_DAYS,
+  buildDailyCallPlan,
+  digitsPhone as queueDigitsPhone,
+  shiftDateByDays,
+} from "./call-plan-queue.js";
 
-export const CALL_QUOTA_PER_ADMIN = 5;
+export const CALL_QUOTA_PER_ADMIN = QUEUE_QUOTA;
 export const CALL_PLAN_CACHE_MS = 5 * 60 * 1000;
 
 export const CALL_STATUS = {
@@ -80,7 +90,7 @@ function escapeHtml(str) {
 }
 
 function digitsPhone(phone) {
-  return String(phone || "").replace(/\D/g, "");
+  return queueDigitsPhone(phone);
 }
 
 function formatDateSafe(date = new Date()) {
@@ -126,6 +136,8 @@ function statusToneClass(status) {
  * @param {() => Array} [opts.getAdmins]
  * @param {() => Array} [opts.getAdminAssignments]
  * @param {() => Promise<void>} [opts.ensureShiftData]
+ * @param {() => Array} [opts.getClients]
+ * @param {() => Promise<void>} [opts.ensureClientsData]
  */
 export function initCallPlanCrm(opts) {
   const {
@@ -135,15 +147,19 @@ export function initCallPlanCrm(opts) {
     getAdmins = () => [],
     getAdminAssignments = () => [],
     ensureShiftData = async () => {},
+    getClients = () => [],
+    ensureClientsData = async () => {},
   } = opts;
 
   let sectionActive = false;
   let loadedAt = 0;
   let loadInFlight = null;
+  let generateInFlight = null;
   let planDoc = null;
   let tasks = [];
   let giftByPhone = new Map();
   let selectedTaskId = null;
+  let lastGenerateMeta = null;
 
   const root = () => document.getElementById("callPlanToday");
   const listEl = () => document.getElementById("callPlanTaskList");
@@ -161,6 +177,8 @@ export function initCallPlanCrm(opts) {
       planDate: planDoc?.date || null,
       tasksCount: tasks.length,
       cacheAgeMs: loadedAt ? Date.now() - loadedAt : null,
+      lastGenerateMeta,
+      generateInFlight: !!generateInFlight,
     };
   }
 
@@ -233,13 +251,193 @@ export function initCallPlanCrm(opts) {
     }
   }
 
+  async function fetchOpenPastTasks(planDate) {
+    const open = [];
+    for (const status of CALL_OPEN_STATUSES) {
+      try {
+        const snap = await getDocs(
+          query(collection(db, "callTasks"), where("status", "==", status))
+        );
+        snap.docs.forEach((d) => {
+          const data = d.data() || {};
+          if (String(data.planDate || "") < planDate) {
+            open.push({ id: d.id, ...data });
+          }
+        });
+        console.log(`[quota] callTasks getDocs status=${status}:`, snap.size);
+      } catch (err) {
+        console.warn(`callTasks open status=${status} failed:`, err);
+      }
+    }
+    return open;
+  }
+
+  async function fetchRecentTasks(planDate) {
+    const cutoff = shiftDateByDays(planDate, -CALL_RECENT_COOLDOWN_DAYS);
+    try {
+      const snap = await getDocs(
+        query(collection(db, "callTasks"), where("planDate", ">=", cutoff))
+      );
+      console.log("[quota] callTasks getDocs recent planDate>=", cutoff, snap.size);
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch (err) {
+      console.warn("callTasks recent window failed:", err);
+      return [];
+    }
+  }
+
+  async function writeGeneratedPlan(built) {
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+    const planRef = doc(db, "callPlans", built.plan.date);
+    const prevSnap = await getDoc(planRef);
+    const prev = prevSnap.exists() ? prevSnap.data() || {} : {};
+    const planPayload = {
+      date: built.plan.date,
+      assignments: built.plan.assignments,
+      source: built.plan.source || "crm",
+      updatedAt: now,
+    };
+    if (!prev.createdAt) planPayload.createdAt = now;
+    // не затираем TG-идемпотентность при пересборке
+    batch.set(planRef, planPayload, { merge: true });
+    for (const task of built.tasks) {
+      const { id, ...rest } = task;
+      batch.set(doc(db, "callTasks", id), {
+        ...rest,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    await batch.commit();
+    console.log(
+      "[callPlan] generated",
+      built.plan.date,
+      "tasks:",
+      built.tasks.length,
+      "source:",
+      built.plan.source
+    );
+  }
+
+  /**
+   * Идемпотентная сборка callPlans/{date} + callTasks.
+   * @param {{ force?: boolean, source?: "crm"|"manual" }} [optsGen]
+   */
+  async function ensureCallPlanGenerated(optsGen = {}) {
+    const force = !!(optsGen && optsGen.force);
+    const source = (optsGen && optsGen.source) || "crm";
+    if (!isAdmin()) return { ok: false, reason: "not_admin" };
+    if (generateInFlight) return generateInFlight;
+
+    generateInFlight = (async () => {
+      await ensureShiftData();
+      await ensureClientsData();
+      const { date, people, assignment } = todayShiftAdmins();
+      if (!assignment || !people.length) {
+        return { ok: false, reason: "no_shift", date };
+      }
+
+      const planRef = doc(db, "callPlans", date);
+      const existing = await getDoc(planRef);
+      if (existing.exists() && !force) {
+        const data = existing.data() || {};
+        const hasTasks =
+          Array.isArray(data.assignments) &&
+          data.assignments.some((a) => Array.isArray(a.taskIds) && a.taskIds.length);
+        if (hasTasks) {
+          return { ok: true, reason: "exists", date, plan: { id: existing.id, ...data } };
+        }
+      }
+
+      const clients = getClients() || [];
+      const pastOpenTasks = await fetchOpenPastTasks(date);
+      const recentTasks = await fetchRecentTasks(date);
+      const built = buildDailyCallPlan({
+        planDate: date,
+        people,
+        clients,
+        pastOpenTasks,
+        recentTasks,
+        quota: CALL_QUOTA_PER_ADMIN,
+        source,
+      });
+      lastGenerateMeta = built.meta || null;
+      if (!built.ok) {
+        return { ok: false, reason: built.reason || "build_failed", date };
+      }
+      if (!built.tasks.length) {
+        // Пустой план всё равно пишем — чтобы UI/бот не крутили «не собран»
+        await setDoc(
+          planRef,
+          {
+            date,
+            assignments: built.plan.assignments,
+            source,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+        return { ok: true, reason: "empty_queue", date, plan: built.plan, meta: built.meta };
+      }
+
+      await writeGeneratedPlan(built);
+      return {
+        ok: true,
+        reason: force ? "rebuilt" : "created",
+        date,
+        plan: built.plan,
+        meta: built.meta,
+      };
+    })();
+
+    try {
+      return await generateInFlight;
+    } finally {
+      generateInFlight = null;
+    }
+  }
+
+  async function fetchPlanAndTasks(date) {
+    const planSnap = await getDoc(doc(db, "callPlans", date));
+    planDoc = planSnap.exists() ? { id: planSnap.id, ...planSnap.data() } : null;
+    console.log("[quota] callPlans getDoc:", date, planSnap.exists() ? 1 : 0);
+
+    let loaded = [];
+    try {
+      const q = query(collection(db, "callTasks"), where("planDate", "==", date));
+      const taskSnap = await getDocs(q);
+      loaded = taskSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      console.log("[quota] callTasks getDocs planDate:", loaded.length);
+    } catch (err) {
+      console.warn("callTasks query by planDate failed, fallback taskIds:", err);
+      const ids = new Set();
+      if (planDoc && Array.isArray(planDoc.assignments)) {
+        planDoc.assignments.forEach((a) => (a.taskIds || []).forEach((id) => ids.add(id)));
+      }
+      for (const id of ids) {
+        const tSnap = await getDoc(doc(db, "callTasks", id));
+        if (tSnap.exists()) loaded.push({ id: tSnap.id, ...tSnap.data() });
+      }
+    }
+    tasks = loaded;
+  }
+
   async function loadCallPlanOnce(optsLoad = {}) {
     const force = !!(optsLoad && optsLoad.force);
+    const autoBuild = optsLoad.autoBuild !== false;
     if (!isAdmin()) {
       renderEmpty("Войдите как админ, чтобы видеть план обзвона.");
       return;
     }
-    if (!force && loadedAt && Date.now() - loadedAt < CALL_PLAN_CACHE_MS && (planDoc || tasks.length >= 0)) {
+    if (
+      !force &&
+      loadedAt &&
+      Date.now() - loadedAt < CALL_PLAN_CACHE_MS &&
+      planDoc &&
+      tasks.length >= 0
+    ) {
       paint();
       return;
     }
@@ -250,37 +448,41 @@ export function initCallPlanCrm(opts) {
     }
 
     const loading = loadingEl();
-    if (loading) loading.classList.remove("hidden");
+    if (loading) {
+      loading.classList.remove("hidden");
+      loading.innerHTML =
+        '<i class="fas fa-spinner fa-spin mr-2"></i>Загружаем план…';
+    }
     const empty = emptyEl();
     if (empty) empty.classList.add("hidden");
 
     loadInFlight = (async () => {
       await ensureShiftData();
-      const date = formatDateSafe(new Date());
+      const { date, people, assignment } = todayShiftAdmins();
 
-      const planSnap = await getDoc(doc(db, "callPlans", date));
-      planDoc = planSnap.exists() ? { id: planSnap.id, ...planSnap.data() } : null;
-      console.log("[quota] callPlans getDoc:", date, planSnap.exists() ? 1 : 0);
+      await fetchPlanAndTasks(date);
 
-      let loaded = [];
-      try {
-        const q = query(collection(db, "callTasks"), where("planDate", "==", date));
-        const taskSnap = await getDocs(q);
-        loaded = taskSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        console.log("[quota] callTasks getDocs planDate:", loaded.length);
-      } catch (err) {
-        console.warn("callTasks query by planDate failed, fallback taskIds:", err);
-        const ids = new Set();
-        if (planDoc && Array.isArray(planDoc.assignments)) {
-          planDoc.assignments.forEach((a) => (a.taskIds || []).forEach((id) => ids.add(id)));
+      const needsBuild =
+        autoBuild &&
+        assignment &&
+        people.length > 0 &&
+        (!planDoc ||
+          !(
+            Array.isArray(planDoc.assignments) &&
+            planDoc.assignments.some((a) => Array.isArray(a.taskIds) && a.taskIds.length)
+          ));
+
+      if (needsBuild) {
+        if (loading) {
+          loading.innerHTML =
+            '<i class="fas fa-spinner fa-spin mr-2"></i>Собираем план на сегодня…';
         }
-        for (const id of ids) {
-          const tSnap = await getDoc(doc(db, "callTasks", id));
-          if (tSnap.exists()) loaded.push({ id: tSnap.id, ...tSnap.data() });
+        const gen = await ensureCallPlanGenerated({ force: false, source: "crm" });
+        if (gen.ok && (gen.reason === "created" || gen.reason === "empty_queue" || gen.reason === "rebuilt")) {
+          await fetchPlanAndTasks(date);
         }
       }
 
-      tasks = loaded;
       await loadGiftIndex(force);
       loadedAt = Date.now();
     })();
@@ -293,11 +495,15 @@ export function initCallPlanCrm(opts) {
       renderEmpty("Не удалось загрузить план. Нажмите «Обновить» чуть позже.");
     } finally {
       loadInFlight = null;
-      if (loading) loading.classList.add("hidden");
+      if (loading) {
+        loading.classList.add("hidden");
+        loading.innerHTML =
+          '<i class="fas fa-spinner fa-spin mr-2"></i>Загружаем план…';
+      }
     }
   }
 
-  function renderEmpty(message) {
+  function renderEmpty(message, withBuildButton = false) {
     const empty = emptyEl();
     const list = listEl();
     const loading = loadingEl();
@@ -305,7 +511,52 @@ export function initCallPlanCrm(opts) {
     if (list) list.innerHTML = "";
     if (empty) {
       empty.classList.remove("hidden");
-      empty.innerHTML = `<p class="text-sm text-gray-600 leading-relaxed">${escapeHtml(message)}</p>`;
+      const btn = withBuildButton
+        ? `<p class="mt-3"><button type="button" data-call-build-inline class="inline-flex items-center px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Собрать план на сегодня</button></p>`
+        : "";
+      empty.innerHTML = `<p class="text-sm text-gray-600 leading-relaxed">${escapeHtml(message)}</p>${btn}`;
+      empty.querySelector("[data-call-build-inline]")?.addEventListener("click", () => {
+        buildPlanNow({ force: true });
+      });
+    }
+  }
+
+  async function buildPlanNow({ force = true } = {}) {
+    if (!isAdmin()) {
+      alert("Нужна авторизация админа");
+      return;
+    }
+    const loading = loadingEl();
+    if (loading) {
+      loading.classList.remove("hidden");
+      loading.innerHTML =
+        '<i class="fas fa-spinner fa-spin mr-2"></i>Собираем план на сегодня…';
+    }
+    const empty = emptyEl();
+    if (empty) empty.classList.add("hidden");
+    try {
+      loadedAt = 0;
+      const gen = await ensureCallPlanGenerated({ force, source: "manual" });
+      if (!gen.ok && gen.reason === "no_shift") {
+        renderEmpty(
+          "Сегодня в графике никого нет. Когда смена появится в разделе «График», можно собрать план."
+        );
+        return;
+      }
+      if (!gen.ok) {
+        renderEmpty("Не удалось собрать план. Попробуйте ещё раз чуть позже.", true);
+        return;
+      }
+      await loadCallPlanOnce({ force: true, autoBuild: false });
+    } catch (err) {
+      console.error("buildPlanNow failed:", err);
+      renderEmpty("Ошибка сборки плана: " + (err.message || err), true);
+    } finally {
+      if (loading) {
+        loading.classList.add("hidden");
+        loading.innerHTML =
+          '<i class="fas fa-spinner fa-spin mr-2"></i>Загружаем план…';
+      }
     }
   }
 
@@ -369,7 +620,8 @@ export function initCallPlanCrm(opts) {
     if (!planDoc && tasks.length === 0) {
       list.innerHTML = "";
       renderEmpty(
-        "План на сегодня ещё не собран. Бот соберёт очередь и напишет в группу. Можно нажать «Обновить» позже."
+        "План на сегодня ещё не собран. Нажмите «Собрать план на сегодня» — очередь появится здесь, бот сам напишет в группу.",
+        true
       );
       return;
     }
@@ -394,7 +646,10 @@ export function initCallPlanCrm(opts) {
 
     if (ordered.length === 0) {
       list.innerHTML = "";
-      renderEmpty("В плане на сегодня пока нет контактов. Обновите позже или проверьте очередь у бота.");
+      renderEmpty(
+        "В плане на сегодня пока нет контактов. Соберите план ещё раз или проверьте базу клиентов.",
+        true
+      );
       return;
     }
 
@@ -652,7 +907,11 @@ export function initCallPlanCrm(opts) {
     r.dataset.wired = "1";
 
     r.querySelector("[data-call-refresh]")?.addEventListener("click", () => {
-      loadCallPlanOnce({ force: true });
+      loadCallPlanOnce({ force: true, autoBuild: true });
+    });
+
+    r.querySelector("[data-call-build]")?.addEventListener("click", () => {
+      buildPlanNow({ force: true });
     });
 
     r.querySelector("[data-call-script-toggle]")?.addEventListener("click", () => {
@@ -693,7 +952,9 @@ export function initCallPlanCrm(opts) {
     pause: () => {
       sectionActive = false;
     },
-    refresh: (force = true) => loadCallPlanOnce({ force }),
+    refresh: (force = true) => loadCallPlanOnce({ force, autoBuild: true }),
+    buildPlan: (force = true) => buildPlanNow({ force }),
+    ensureGenerated: (o) => ensureCallPlanGenerated(o || {}),
     getDebugState,
   };
 }
