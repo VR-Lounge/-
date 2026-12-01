@@ -88,8 +88,10 @@ Cooldown свежей очереди: **14 дней** после закрыто�
 | `warm` | Тёплый |
 | `booked` | Запись или карта |
 
-«Закрытые» для квоты прогресса: `done`, `no_answer`, `dead`, `callback`, `warm`, `booked`.  
-Открытые (хвост): `pending`, `taken_over`.
+«Закрытые» для cooldown/очереди: `done`, `no_answer`, `dead`, `callback`, `warm`, `booked`.  
+Прогресс X/5 (выполнено): только `done`, `booked`, `warm`, `dead`.  
+Открытые (хвост): `pending`, `taken_over`.  
+Теги UI: зелёный (`taken_over`/`done`/`warm`/`booked`), жёлтый (`no_answer`/`callback`), красный (`pending`/`dead`/хвост).
 
 ### `clients` (обновление при сохранении результата)
 

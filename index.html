@@ -2509,8 +2509,8 @@
 
   <!-- Модалка результата обзвона -->
   <div id="callResultModal" class="hidden fixed inset-0 z-[80] bg-black/40 flex items-end sm:items-center justify-center p-4">
-    <div class="bg-white w-full max-w-lg rounded-3xl shadow-xl border border-gray-200 max-h-[90vh] overflow-y-auto">
-      <div class="flex items-start justify-between gap-3 px-5 pt-5 pb-3 border-b border-gray-100">
+    <div class="bg-white w-full max-w-lg rounded-3xl shadow-xl border border-gray-200 max-h-[90vh] overflow-y-auto flex flex-col">
+      <div class="flex items-start justify-between gap-3 px-5 pt-5 pb-3 border-b border-gray-100 shrink-0">
         <div>
           <h3 class="text-lg font-semibold text-gray-900" data-call-modal-name>Клиент</h3>
           <a href="#" data-call-modal-phone class="text-sm text-blue-600 hover:underline"></a>
@@ -2519,22 +2519,18 @@
           <i class="fas fa-times text-lg"></i>
         </button>
       </div>
-      <div class="px-5 py-4 space-y-4">
+      <div class="px-5 py-4 space-y-4 overflow-y-auto">
         <div>
           <p class="text-sm font-medium text-gray-800 mb-2">Как прошёл звонок</p>
           <div data-call-modal-actions class="grid grid-cols-2 gap-2"></div>
         </div>
         <div>
           <label class="block text-sm font-medium text-gray-700 mb-1">Заметка по звонку</label>
-          <textarea data-call-modal-note rows="2" class="w-full rounded-2xl border border-gray-300 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Кратко: что ответил, когда удобно…"></textarea>
+          <textarea data-call-modal-note rows="2" class="w-full rounded-2xl border border-gray-300 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Кратко: что ответил, когда удобно… Попадёт в комментарий клиента"></textarea>
         </div>
         <div>
           <label class="block text-sm font-medium text-gray-700 mb-1">Рекомендация</label>
           <input type="text" data-call-modal-recommend class="w-full rounded-2xl border border-gray-300 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Например: пакет Optimum на ДР" />
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">Комментарий в карточку клиента</label>
-          <textarea data-call-modal-comments rows="2" class="w-full rounded-2xl border border-gray-300 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Попадёт в базу клиентов"></textarea>
         </div>
         <div>
           <div class="flex items-center justify-between mb-2">
@@ -2544,6 +2540,23 @@
           <div data-call-modal-birth-list class="space-y-2"></div>
         </div>
       </div>
+      <div class="px-5 py-4 border-t border-gray-100 flex flex-col-reverse sm:flex-row gap-2 sm:justify-end shrink-0 bg-white rounded-b-3xl">
+        <button type="button" data-call-modal-cancel class="w-full sm:w-auto px-4 py-2.5 rounded-2xl border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50">Отменить</button>
+        <button type="button" data-call-modal-save class="w-full sm:w-auto px-4 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модалка деталей подарочной карты (mobile) -->
+  <div id="giftDetailModal" class="hidden fixed inset-0 z-[80] bg-black/40 flex items-end sm:items-center justify-center p-4 xl:hidden">
+    <div class="bg-white w-full max-w-lg rounded-3xl shadow-xl border border-gray-200 max-h-[92vh] overflow-y-auto flex flex-col">
+      <div class="flex items-center justify-between gap-3 px-5 pt-4 pb-3 border-b border-gray-100 sticky top-0 bg-white z-10 rounded-t-3xl">
+        <h3 class="text-lg font-semibold text-gray-900">Карта</h3>
+        <button type="button" data-gift-modal-close class="text-gray-400 hover:text-gray-700 p-1" aria-label="Закрыть">
+          <i class="fas fa-times text-lg"></i>
+        </button>
+      </div>
+      <div data-gift-modal-body class="px-5 py-4"></div>
     </div>
   </div>
 
@@ -2605,7 +2618,7 @@
             </select>
             <button type="submit" class="w-full rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5">Выпустить</button>
           </form>
-          <div data-gift-detail class="rounded-2xl border border-gray-200 p-4 min-h-[200px]">
+          <div data-gift-detail class="hidden xl:block rounded-2xl border border-gray-200 p-4 min-h-[200px]">
             <p class="text-gray-400 text-center py-8">Выберите карту из списка</p>
           </div>
         </div>
@@ -2710,8 +2723,8 @@
 
   <!-- Firebase и основная логика приложения -->
   <script type="module">
-    import { initGiftCardsCrm } from './gift-cards.js?v=20261130-quota';
-    import { initCallPlanCrm } from './call-plan.js?v=20261201-callplan-gen';
+    import { initGiftCardsCrm } from './gift-cards.js?v=20261201-mobile-modal';
+    import { initCallPlanCrm } from './call-plan.js?v=20261201-call-ui-v2';
 
     let expenseSalaryBasis = null;
     let expenseSalaryBaseAmount = 0;

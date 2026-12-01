@@ -249,6 +249,29 @@ export function initGiftCardsCrm(opts) {
     refreshBtn: section.querySelector("[data-gift-refresh]"),
   };
 
+  const giftModal = () => document.getElementById("giftDetailModal");
+  const giftModalBody = () =>
+    document.querySelector("#giftDetailModal [data-gift-modal-body]");
+
+  function isGiftMobileLayout() {
+    return window.matchMedia("(max-width: 1279px)").matches;
+  }
+
+  function openGiftDetailModal() {
+    const m = giftModal();
+    if (m) m.classList.remove("hidden");
+  }
+
+  function closeGiftDetailModal() {
+    const m = giftModal();
+    if (m) m.classList.add("hidden");
+  }
+
+  function detailTargetEl() {
+    if (isGiftMobileLayout()) return giftModalBody() || els.detail;
+    return els.detail;
+  }
+
   function setBackendHint(msg, isWarn) {
     if (!els.backendHint) return;
     els.backendHint.textContent = msg || "";
@@ -351,7 +374,9 @@ export function initGiftCardsCrm(opts) {
       tr.addEventListener("click", () => {
         selectedId = c.id;
         renderList();
-        renderDetail(c.id);
+        renderDetail(c.id).then(() => {
+          if (isGiftMobileLayout()) openGiftDetailModal();
+        });
       });
       els.list.appendChild(tr);
     });
@@ -389,16 +414,17 @@ export function initGiftCardsCrm(opts) {
   }
 
   async function renderDetail(cardId) {
-    if (!els.detail) return;
+    const target = detailTargetEl();
+    if (!target) return;
     const card = cards.find((c) => c.id === cardId);
     if (!card) {
-      els.detail.innerHTML =
+      target.innerHTML =
         '<p class="text-gray-500 text-center py-8">Выберите карту из списка</p>';
       return;
     }
     const ledger = await loadLedger(cardId);
     const publicUrl = publicPageUrl(card.publicCode);
-    els.detail.innerHTML = `
+    target.innerHTML = `
       <div class="space-y-4">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -494,12 +520,12 @@ export function initGiftCardsCrm(opts) {
         </form>
       </div>
     `;
-    wireRuPhoneMask(els.detail.querySelector('input[name="guestPhone"]'));
-    els.detail.querySelector("[data-copy-link]")?.addEventListener("click", async () => {
+    wireRuPhoneMask(target.querySelector('input[name="guestPhone"]'));
+    target.querySelector("[data-copy-link]")?.addEventListener("click", async () => {
       const ok = await copyClientLink(publicUrl);
       if (ok) alert("Ссылка для клиента скопирована");
     });
-    els.detail.querySelector("[data-copy-code]")?.addEventListener("click", async () => {
+    target.querySelector("[data-copy-code]")?.addEventListener("click", async () => {
       const code = card.publicCode || "";
       try {
         await navigator.clipboard.writeText(code);
@@ -508,7 +534,7 @@ export function initGiftCardsCrm(opts) {
         prompt("Скопируйте номер карты:", code);
       }
     });
-    els.detail.querySelector("[data-confirm-paid]")?.addEventListener("click", async () => {
+    target.querySelector("[data-confirm-paid]")?.addEventListener("click", async () => {
       if (!isAdmin()) {
         alert("Требуется авторизация администратора");
         return;
@@ -530,7 +556,8 @@ export function initGiftCardsCrm(opts) {
         } else {
           await loadGiftCardsOnce({ force: true });
         }
-        renderDetail(card.id);
+        await renderDetail(card.id);
+        if (isGiftMobileLayout()) openGiftDetailModal();
         const link = publicPageUrl(card.publicCode);
         const sendHint =
           "Карта активирована.\n\nСсылка клиенту:\n" +
@@ -544,7 +571,7 @@ export function initGiftCardsCrm(opts) {
         alert("Не удалось активировать: " + (err.message || err));
       }
     });
-    els.detail.querySelector("[data-void-card]")?.addEventListener("click", async () => {
+    target.querySelector("[data-void-card]")?.addEventListener("click", async () => {
       if (!isAdmin()) {
         alert("Требуется авторизация администратора");
         return;
@@ -566,16 +593,17 @@ export function initGiftCardsCrm(opts) {
         } else {
           await loadGiftCardsOnce({ force: true });
         }
-        renderDetail(card.id);
+        await renderDetail(card.id);
+        if (isGiftMobileLayout()) openGiftDetailModal();
       } catch (err) {
         console.error(err);
         alert("Не удалось аннулировать: " + (err.message || err));
       }
     });
-    els.detail.querySelector("[data-focus-redeem]")?.addEventListener("click", () => {
-      els.detail.querySelector("#giftRedeemFormInline")?.scrollIntoView({ behavior: "smooth" });
+    target.querySelector("[data-focus-redeem]")?.addEventListener("click", () => {
+      target.querySelector("#giftRedeemFormInline")?.scrollIntoView({ behavior: "smooth" });
     });
-    els.detail.querySelector("#giftRedeemFormInline")?.addEventListener("submit", async (e) => {
+    target.querySelector("#giftRedeemFormInline")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!isAdmin()) {
         alert("Требуется авторизация администратора");
@@ -682,6 +710,15 @@ export function initGiftCardsCrm(opts) {
   els.refreshBtn?.addEventListener("click", () => {
     loadGiftCardsOnce({ force: true });
   });
+
+  const giftModalEl = giftModal();
+  if (giftModalEl && giftModalEl.dataset.wired !== "1") {
+    giftModalEl.dataset.wired = "1";
+    giftModalEl.querySelector("[data-gift-modal-close]")?.addEventListener("click", closeGiftDetailModal);
+    giftModalEl.addEventListener("click", (e) => {
+      if (e.target === giftModalEl) closeGiftDetailModal();
+    });
+  }
 
   // Booking form hook: lookup + fill giftPayment metadata (does not alter cash/transfer math)
   wireBookingGiftHook(db, () => useLocal);
@@ -1164,7 +1201,7 @@ export function defaultGiftSectionHtml() {
             </select>
             <button type="submit" class="w-full rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5">Выпустить</button>
           </form>
-          <div data-gift-detail class="rounded-2xl border border-gray-200 p-4 min-h-[200px]">
+          <div data-gift-detail class="hidden xl:block rounded-2xl border border-gray-200 p-4 min-h-[200px]">
             <p class="text-gray-400 text-center py-8">Выберите карту из списка</p>
           </div>
         </div>

@@ -50,7 +50,10 @@ export const CALL_STATUS_LABELS = {
   booked: "Запись или карта",
 };
 
-/** Закрытые для прогресса X/5 */
+/**
+ * Закрытые для cooldown/очереди (не тащить снова как «свежий»).
+ * Промежуточные no_answer/callback тоже сюда — контакт уже трогали.
+ */
 export const CALL_CLOSED_STATUSES = new Set([
   "done",
   "no_answer",
@@ -58,6 +61,17 @@ export const CALL_CLOSED_STATUSES = new Set([
   "callback",
   "warm",
   "booked",
+]);
+
+/**
+ * Прогресс X/5: только реально закрытые задачи.
+ * pending / taken_over / no_answer / callback — не выполненные.
+ */
+export const CALL_PROGRESS_DONE_STATUSES = new Set([
+  "done",
+  "booked",
+  "warm",
+  "dead",
 ]);
 
 export const CALL_RESULT_ACTIONS = [
@@ -106,24 +120,40 @@ function formatPhoneDisplay(phoneDigits) {
   return phoneDigits || "—";
 }
 
-function statusToneClass(status) {
+/**
+ * Три цвета тегов:
+ * зелёный — в работе / успешно закрыто
+ * жёлтый — промежуточный
+ * красный — не отработан / хвост / мёртвый
+ */
+function statusToneClass(status, { carried = false } = {}) {
+  if (carried && (status === "pending" || status === "taken_over")) {
+    return "bg-red-100 text-red-800 border-red-300";
+  }
   switch (status) {
     case "done":
     case "booked":
-      return "bg-emerald-50 text-emerald-800 border-emerald-200";
     case "warm":
-      return "bg-amber-50 text-amber-900 border-amber-200";
-    case "callback":
     case "taken_over":
-      return "bg-sky-50 text-sky-900 border-sky-200";
+      return "bg-green-100 text-green-800 border-green-400";
     case "no_answer":
-      return "bg-gray-100 text-gray-700 border-gray-200";
+    case "callback":
+      return "bg-yellow-100 text-yellow-900 border-yellow-400";
     case "dead":
-      return "bg-rose-50 text-rose-800 border-rose-200";
     case "pending":
-    default:
-      return "bg-white text-gray-700 border-gray-200";
+      return "bg-red-100 text-red-800 border-red-300";
+    default: {
+      const _exhaustive = status;
+      void _exhaustive;
+      return "bg-gray-100 text-gray-700 border-gray-200";
+    }
   }
+}
+
+function statusLabelRu(status, { carried = false } = {}) {
+  if (carried && status === "pending") return "Хвост — не отработан";
+  if (carried && status === "taken_over") return "Хвост — в работе";
+  return CALL_STATUS_LABELS[status] || status;
 }
 
 /**
@@ -157,6 +187,7 @@ export function initCallPlanCrm(opts) {
   let tasks = [];
   let giftByPhone = new Map();
   let selectedTaskId = null;
+  let selectedResultStatus = null;
   let lastGenerateMeta = null;
 
   const root = () => document.getElementById("callPlanToday");
@@ -223,7 +254,9 @@ export function initCallPlanCrm(opts) {
 
   function progressForAdmin(adminId) {
     const list = tasksForAdmin(adminId);
-    const closed = list.filter((t) => CALL_CLOSED_STATUSES.has(t.status)).length;
+    const closed = list.filter((t) =>
+      CALL_PROGRESS_DONE_STATUSES.has(t.status)
+    ).length;
     return { done: closed, total: CALL_QUOTA_PER_ADMIN, assigned: list.length };
   }
 
@@ -654,26 +687,27 @@ export function initCallPlanCrm(opts) {
     list.innerHTML = ordered
       .map((task) => {
         const status = task.status || "pending";
-        const label = CALL_STATUS_LABELS[status] || status;
+        const isCarried = !!task.carriedFromDate;
+        const label = statusLabelRu(status, { carried: isCarried });
         const gifts = giftByPhone.get(digitsPhone(task.phoneDigits)) || [];
         const giftBadge = gifts.length
           ? `<span class="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-lg bg-violet-50 text-violet-800 border border-violet-200"><i class="fas fa-gift"></i>карта</span>`
           : "";
-        const carried = task.carriedFromDate
-          ? `<span class="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg">хвост с ${escapeHtml(task.carriedFromDate)}</span>`
+        const carried = isCarried
+          ? `<span class="text-xs text-red-700 bg-red-50 border border-red-200 px-2 py-0.5 rounded-lg">хвост с ${escapeHtml(task.carriedFromDate)}</span>`
           : "";
         const phone = formatPhoneDisplay(task.phoneDigits);
-        const open = !CALL_CLOSED_STATUSES.has(status);
-        const takeBtn = open
-          ? `<button type="button" data-call-take="${escapeHtml(task.id)}" class="text-sm font-medium text-blue-600 hover:text-blue-800">Взять в работу</button>`
-          : "";
+        const needsTake = CALL_OPEN_STATUSES.has(status) && status === "pending";
+        const cta = needsTake
+          ? `<button type="button" data-call-cta="take" data-call-task-id="${escapeHtml(task.id)}" class="inline-flex items-center px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Взять в работу</button>`
+          : `<button type="button" data-call-cta="result" data-call-task-id="${escapeHtml(task.id)}" class="inline-flex items-center px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Результат</button>`;
         return `
           <article class="rounded-2xl border border-gray-200 px-4 py-3 hover:border-gray-300 transition-colors" data-call-task="${escapeHtml(task.id)}">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2 mb-1">
                   <h4 class="text-base font-semibold text-gray-900 truncate">${escapeHtml(task.clientName || "Без имени")}</h4>
-                  <span class="text-xs px-2 py-0.5 rounded-lg border ${statusToneClass(status)}">${escapeHtml(label)}</span>
+                  <span class="text-xs px-2 py-0.5 rounded-lg border font-medium ${statusToneClass(status, { carried: isCarried })}">${escapeHtml(label)}</span>
                   ${giftBadge}
                   ${carried}
                 </div>
@@ -682,21 +716,19 @@ export function initCallPlanCrm(opts) {
                 ${task.resultNote ? `<p class="text-sm text-gray-600 mt-2 line-clamp-2">${escapeHtml(task.resultNote)}</p>` : ""}
               </div>
               <div class="flex flex-col items-end gap-2 shrink-0">
-                ${takeBtn}
-                <button type="button" data-call-result="${escapeHtml(task.id)}" class="inline-flex items-center px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">
-                  Результат
-                </button>
+                ${cta}
               </div>
             </div>
           </article>`;
       })
       .join("");
 
-    list.querySelectorAll("[data-call-take]").forEach((btn) => {
-      btn.addEventListener("click", () => takeOver(btn.getAttribute("data-call-take")));
-    });
-    list.querySelectorAll("[data-call-result]").forEach((btn) => {
-      btn.addEventListener("click", () => openResultModal(btn.getAttribute("data-call-result")));
+    list.querySelectorAll("[data-call-cta]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-call-task-id");
+        if (btn.getAttribute("data-call-cta") === "take") takeOver(id);
+        else openResultModal(id);
+      });
     });
 
     void date;
@@ -751,42 +783,84 @@ export function initCallPlanCrm(opts) {
     }
   }
 
+  function parseNoteAndRecommend(resultNote) {
+    const raw = String(resultNote || "");
+    const marker = "\nРекомендация: ";
+    const idx = raw.indexOf(marker);
+    if (idx >= 0) {
+      return {
+        note: raw.slice(0, idx).trim(),
+        recommend: raw.slice(idx + marker.length).trim(),
+      };
+    }
+    if (raw.startsWith("Рекомендация: ")) {
+      return { note: "", recommend: raw.slice("Рекомендация: ".length).trim() };
+    }
+    return { note: raw, recommend: "" };
+  }
+
+  function paintSelectedStatusButtons() {
+    const m = modal();
+    const actions = m?.querySelector("[data-call-modal-actions]");
+    if (!actions) return;
+    actions.querySelectorAll("[data-call-select-status]").forEach((btn) => {
+      const active = btn.getAttribute("data-call-select-status") === selectedResultStatus;
+      btn.classList.toggle("ring-2", active);
+      btn.classList.toggle("ring-blue-500", active);
+      btn.classList.toggle("bg-blue-50", active);
+      btn.classList.toggle("border-blue-400", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
   function openResultModal(taskId) {
     const task = tasks.find((t) => t.id === taskId);
     if (!task) return;
     selectedTaskId = taskId;
+    selectedResultStatus = CALL_CLOSED_STATUSES.has(task.status) ? task.status : null;
     const m = modal();
     if (!m) return;
 
     const nameEl = m.querySelector("[data-call-modal-name]");
     const phoneEl = m.querySelector("[data-call-modal-phone]");
     const noteEl = m.querySelector("[data-call-modal-note]");
-    const commentsEl = m.querySelector("[data-call-modal-comments]");
     const recommendEl = m.querySelector("[data-call-modal-recommend]");
     const birthList = m.querySelector("[data-call-modal-birth-list]");
     const actions = m.querySelector("[data-call-modal-actions]");
+    const parsed = parseNoteAndRecommend(task.resultNote);
 
     if (nameEl) nameEl.textContent = task.clientName || "Клиент";
     if (phoneEl) {
       phoneEl.textContent = formatPhoneDisplay(task.phoneDigits);
       phoneEl.href = "tel:+" + digitsPhone(task.phoneDigits);
     }
-    if (noteEl) noteEl.value = task.resultNote || "";
-    if (commentsEl) commentsEl.value = "";
-    if (recommendEl) recommendEl.value = "";
+    if (noteEl) noteEl.value = parsed.note;
+    if (recommendEl) recommendEl.value = parsed.recommend;
+
+    const client = (getClients() || []).find(
+      (c) =>
+        (task.clientId && c.id === task.clientId) ||
+        digitsPhone(c.phoneDigits) === digitsPhone(task.phoneDigits)
+    );
+    const existingBirths =
+      client && Array.isArray(client.birthDates) ? client.birthDates.filter((b) => b && b.date) : [];
     if (birthList) {
-      birthList.innerHTML = birthRowHtml({ date: "", name: "" });
+      birthList.innerHTML = existingBirths.length
+        ? existingBirths.map((b) => birthRowHtml(b)).join("")
+        : birthRowHtml({ date: "", name: "" });
     }
     if (actions) {
       actions.innerHTML = CALL_RESULT_ACTIONS.map(
         (a) =>
-          `<button type="button" data-call-save-status="${a.status}" class="px-3 py-2 rounded-xl border border-gray-200 text-sm font-medium text-gray-800 hover:bg-gray-50">${escapeHtml(a.label)}</button>`
+          `<button type="button" data-call-select-status="${a.status}" class="px-3 py-2 rounded-xl border border-gray-200 text-sm font-medium text-gray-800 hover:bg-gray-50" aria-pressed="false">${escapeHtml(a.label)}</button>`
       ).join("");
-      actions.querySelectorAll("[data-call-save-status]").forEach((btn) => {
-        btn.addEventListener("click", () =>
-          saveResult(btn.getAttribute("data-call-save-status"))
-        );
+      actions.querySelectorAll("[data-call-select-status]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          selectedResultStatus = btn.getAttribute("data-call-select-status");
+          paintSelectedStatusButtons();
+        });
       });
+      paintSelectedStatusButtons();
     }
 
     const birthListEl = m.querySelector("[data-call-modal-birth-list]");
@@ -807,15 +881,30 @@ export function initCallPlanCrm(opts) {
     const m = modal();
     if (m) m.classList.add("hidden");
     selectedTaskId = null;
+    selectedResultStatus = null;
   }
 
-  async function saveResult(status) {
+  function formatCallStamp() {
+    const d = new Date();
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const yyyy = d.getFullYear();
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mi = String(d.getMinutes()).padStart(2, "0");
+    return `${dd}.${mm}.${yyyy} ${hh}:${mi}`;
+  }
+
+  async function saveResult() {
     if (!selectedTaskId || !isAdmin()) return;
+    if (!selectedResultStatus) {
+      alert("Выберите, как прошёл звонок");
+      return;
+    }
+    const status = selectedResultStatus;
     const task = tasks.find((t) => t.id === selectedTaskId);
     if (!task) return;
     const m = modal();
     const note = (m?.querySelector("[data-call-modal-note]")?.value || "").trim();
-    const comments = (m?.querySelector("[data-call-modal-comments]")?.value || "").trim();
     const recommend = (m?.querySelector("[data-call-modal-recommend]")?.value || "").trim();
     const birthDates = [];
     m?.querySelectorAll(".call-birth-row").forEach((row) => {
@@ -827,6 +916,12 @@ export function initCallPlanCrm(opts) {
     let resultNote = note;
     if (recommend) {
       resultNote = (resultNote ? resultNote + "\n" : "") + "Рекомендация: " + recommend;
+    }
+
+    const saveBtn = m?.querySelector("[data-call-modal-save]");
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Сохраняем…";
     }
 
     try {
@@ -842,9 +937,10 @@ export function initCallPlanCrm(opts) {
         await patchClientFromCall({
           clientId: task.clientId,
           phoneDigits: task.phoneDigits,
-          comments,
           birthDates,
-          resultNote,
+          note,
+          recommend,
+          status,
         });
       }
 
@@ -853,10 +949,30 @@ export function initCallPlanCrm(opts) {
     } catch (err) {
       console.error(err);
       alert("Не удалось сохранить: " + (err.message || err));
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Сохранить";
+      }
     }
   }
 
-  async function patchClientFromCall({ clientId, phoneDigits, comments, birthDates, resultNote }) {
+  function syncClientCache(refId, localPatch) {
+    const list = getClients() || [];
+    const client = list.find((c) => c.id === refId);
+    if (!client) return;
+    if (localPatch.comments != null) client.comments = localPatch.comments;
+    if (localPatch.birthDates) client.birthDates = localPatch.birthDates;
+  }
+
+  async function patchClientFromCall({
+    clientId,
+    phoneDigits,
+    birthDates,
+    note,
+    recommend,
+    status,
+  }) {
     let ref = null;
     if (clientId) {
       ref = doc(db, "clients", clientId);
@@ -864,7 +980,10 @@ export function initCallPlanCrm(opts) {
       if (!snap.exists()) ref = null;
     }
     if (!ref && phoneDigits) {
-      const q = query(collection(db, "clients"), where("phoneDigits", "==", digitsPhone(phoneDigits)));
+      const q = query(
+        collection(db, "clients"),
+        where("phoneDigits", "==", digitsPhone(phoneDigits))
+      );
       const snap = await getDocs(q);
       if (!snap.empty) ref = snap.docs[0].ref;
     }
@@ -873,6 +992,7 @@ export function initCallPlanCrm(opts) {
     const snap = await getDoc(ref);
     const data = snap.data() || {};
     const patch = { updatedAt: serverTimestamp() };
+    const localPatch = {};
 
     if (birthDates && birthDates.length) {
       const existing = Array.isArray(data.birthDates) ? data.birthDates.slice() : [];
@@ -882,19 +1002,25 @@ export function initCallPlanCrm(opts) {
         }
       });
       patch.birthDates = existing;
+      localPatch.birthDates = existing;
     }
 
-    const chunks = [];
-    if (comments) chunks.push(comments);
-    if (resultNote) chunks.push("[обзвон] " + resultNote);
-    if (chunks.length) {
+    const lines = [];
+    const stamp = formatCallStamp();
+    const statusRu = CALL_STATUS_LABELS[status] || status;
+    lines.push(`[обзвон ${stamp}] ${statusRu}`);
+    if (note) lines.push(note);
+    if (recommend) lines.push("Рекомендация: " + recommend);
+    if (lines.length) {
       const prev = (data.comments || "").trim();
-      const add = chunks.join("\n");
-      patch.comments = prev ? prev + "\n" + add : add;
+      const add = lines.join("\n");
+      patch.comments = prev ? prev + "\n\n" + add : add;
+      localPatch.comments = patch.comments;
     }
 
     if (Object.keys(patch).length > 1) {
       await updateDoc(ref, patch);
+      syncClientCache(ref.id, localPatch);
       console.log("[callPlan] clients patched", ref.id);
     }
   }
@@ -920,6 +1046,10 @@ export function initCallPlanCrm(opts) {
 
     const m = modal();
     m?.querySelector("[data-call-modal-close]")?.addEventListener("click", closeResultModal);
+    m?.querySelector("[data-call-modal-cancel]")?.addEventListener("click", closeResultModal);
+    m?.querySelector("[data-call-modal-save]")?.addEventListener("click", () => {
+      saveResult();
+    });
     m?.addEventListener("click", (e) => {
       if (e.target === m) closeResultModal();
     });
