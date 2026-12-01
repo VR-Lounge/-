@@ -20,6 +20,7 @@
 | Все секции могли держать данные «на фоне» | **Одна активная секция** управляет listeners |
 | Каждый snapshot bookings → полный `getDocs(clients)` + массовые `updateDoc` статистики | Клиенты: **кэш + getDocs по входу/«Обновить»**; статистика **только в памяти** |
 | giftCards / expenses — вечный snapshot | **getDocs** при открытии раздела + кнопка «Обновить» |
+| план обзвона (новое) | `callPlans`/`callTasks`: **getDoc/getDocs + кэш 5 мин** в «Клиенты»; без onSnapshot (см. `CLIENT_CALL_PLAN_SOURCE_OF_TRUTH.md`) |
 
 ## Отладка в консоли
 

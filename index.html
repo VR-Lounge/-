@@ -2360,6 +2360,41 @@
         </div>
       </div>
 
+      <!-- План обзвона на сегодня (Spark: getDocs+кэш, без onSnapshot) -->
+      <div id="callPlanToday" class="mb-8 rounded-2xl border border-gray-200 bg-gray-50/80 p-5">
+        <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
+          <div>
+            <h3 class="text-lg font-semibold text-gray-900 tracking-tight">План обзвона на сегодня</h3>
+            <p id="callPlanMeta" class="text-sm text-gray-600 mt-1">Загрузка смены…</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" data-call-script-toggle class="text-sm font-medium text-blue-600 hover:text-blue-800">
+              что сказать
+            </button>
+            <button type="button" data-call-refresh class="inline-flex items-center px-3 py-1.5 rounded-xl border border-gray-300 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50">
+              <i class="fas fa-sync-alt mr-1.5"></i>Обновить план
+            </button>
+          </div>
+        </div>
+        <div id="callPlanProgress" class="flex flex-wrap gap-4 mb-4"></div>
+        <div data-call-script-panel class="hidden mb-4 rounded-2xl border border-gray-200 bg-white px-4 py-3">
+          <p class="text-sm font-medium text-gray-900 mb-2">Коротко по телефону</p>
+          <ul class="text-sm text-gray-700 space-y-1.5 list-disc pl-5">
+            <li>Неон и Hit — можно предложить как формат вечера</li>
+            <li>Квиз — отдельный формат для компании</li>
+            <li>GTA 6 уже на PS5 в зале</li>
+            <li>Подарочная карта к Новому году — удобный подарок</li>
+            <li>Пакеты дня рождения — готовые сценарии на сайте</li>
+          </ul>
+          <p class="text-xs text-gray-500 mt-3">Не обещать: ночную смену и GTA 5 VR.</p>
+        </div>
+        <div id="callPlanLoading" class="hidden text-sm text-gray-500 py-3">
+          <i class="fas fa-spinner fa-spin mr-2"></i>Загружаем план…
+        </div>
+        <div id="callPlanEmpty" class="hidden"></div>
+        <div id="callPlanTaskList" class="space-y-3"></div>
+      </div>
+
       <!-- Поиск и фильтры -->
       <div class="mb-6 space-y-4">
         <div class="flex flex-col md:flex-row gap-4">
@@ -2423,6 +2458,46 @@
       </div>
     </div>
   </section>
+
+  <!-- Модалка результата обзвона -->
+  <div id="callResultModal" class="hidden fixed inset-0 z-[80] bg-black/40 flex items-end sm:items-center justify-center p-4">
+    <div class="bg-white w-full max-w-lg rounded-3xl shadow-xl border border-gray-200 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-3 px-5 pt-5 pb-3 border-b border-gray-100">
+        <div>
+          <h3 class="text-lg font-semibold text-gray-900" data-call-modal-name>Клиент</h3>
+          <a href="#" data-call-modal-phone class="text-sm text-blue-600 hover:underline"></a>
+        </div>
+        <button type="button" data-call-modal-close class="text-gray-400 hover:text-gray-700 p-1" aria-label="Закрыть">
+          <i class="fas fa-times text-lg"></i>
+        </button>
+      </div>
+      <div class="px-5 py-4 space-y-4">
+        <div>
+          <p class="text-sm font-medium text-gray-800 mb-2">Как прошёл звонок</p>
+          <div data-call-modal-actions class="grid grid-cols-2 gap-2"></div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Заметка по звонку</label>
+          <textarea data-call-modal-note rows="2" class="w-full rounded-2xl border border-gray-300 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Кратко: что ответил, когда удобно…"></textarea>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Рекомендация</label>
+          <input type="text" data-call-modal-recommend class="w-full rounded-2xl border border-gray-300 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Например: пакет Optimum на ДР" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Комментарий в карточку клиента</label>
+          <textarea data-call-modal-comments rows="2" class="w-full rounded-2xl border border-gray-300 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Попадёт в базу клиентов"></textarea>
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <label class="text-sm font-medium text-gray-700">ДР детей / кого отметили</label>
+            <button type="button" data-call-modal-add-birth class="text-sm text-blue-600 hover:text-blue-800 font-medium">+ дата</button>
+          </div>
+          <div data-call-modal-birth-list class="space-y-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- === СЕКЦИЯ ПОДАРОЧНЫХ КАРТ (та же CRM / Firebase; payroll не затрагивает) === -->
   <section id="giftCardsSection" class="hidden max-w-7xl mx-auto my-8 px-4">
@@ -2588,6 +2663,7 @@
   <!-- Firebase и основная логика приложения -->
   <script type="module">
     import { initGiftCardsCrm } from './gift-cards.js?v=20261130-quota';
+    import { initCallPlanCrm } from './call-plan.js?v=20261201-callplan';
 
     let expenseSalaryBasis = null;
     let expenseSalaryBaseAmount = 0;
@@ -2950,6 +3026,7 @@
     let unsubscribeAdminAssignments = null; // legacy
     let unsubscribeExpenses = null; // legacy; expenses теперь getDocs
     let giftCardsApi = null;
+    let callPlanApi = null;
     let activeCrmSection = 'bookings';
     let listenersPausedByVisibility = false;
     let adminsLoadedAt = 0;
@@ -2994,6 +3071,9 @@
       if (giftCardsApi && typeof giftCardsApi.pause === 'function') {
         giftCardsApi.pause();
       }
+      if (callPlanApi && typeof callPlanApi.pause === 'function') {
+        callPlanApi.pause();
+      }
       listenersPausedByVisibility = true;
       console.log('[quota] all realtime paused:', reason || 'manual');
       window.__crmQuotaDebug = getCrmQuotaDebugState();
@@ -3009,6 +3089,7 @@
         hasAssignmentsListener: !!unsubscribeAdminAssignments,
         hasExpensesListener: !!unsubscribeExpenses,
         gift: giftCardsApi && giftCardsApi.getDebugState ? giftCardsApi.getDebugState() : null,
+        callPlan: callPlanApi && callPlanApi.getDebugState ? callPlanApi.getDebugState() : null,
         adminsCount: admins.length,
         bookingsCount: bookings.length,
         clientsCount: clientsData.length,
@@ -3126,9 +3207,14 @@
 
       if (activeCrmSection === 'clients') {
         renderClientsDatabase({ force: false });
+        if (callPlanApi && typeof callPlanApi.activate === 'function') {
+          callPlanApi.activate({ force: false });
+        }
+      } else if (callPlanApi && typeof callPlanApi.pause === 'function') {
+        callPlanApi.pause();
       }
 
-      if (isAdmin && (activeCrmSection === 'adminSchedule' || activeCrmSection === 'salary' || activeCrmSection === 'bookings')) {
+      if (isAdmin && (activeCrmSection === 'adminSchedule' || activeCrmSection === 'salary' || activeCrmSection === 'bookings' || activeCrmSection === 'clients')) {
         fetchAdminsOnce(false);
         fetchAdminAssignmentsOnce(false);
       }
@@ -4429,6 +4515,9 @@
       if (refreshClientsBtn) {
         refreshClientsBtn.addEventListener('click', () => {
           renderClientsDatabase({ force: true });
+          if (callPlanApi && typeof callPlanApi.refresh === 'function') {
+            callPlanApi.refresh(true);
+          }
         });
       }
 
@@ -6631,6 +6720,24 @@
       window.__giftCardsApi = giftCardsApi;
     } catch (giftInitErr) {
       console.error('Gift cards module init failed:', giftInitErr);
+    }
+
+    // План обзвона (callPlans / callTasks) — только Clients; Spark getDocs+кэш
+    try {
+      callPlanApi = initCallPlanCrm({
+        db,
+        isAdmin: () => !!isAdmin,
+        getUid: () => (auth.currentUser && auth.currentUser.uid) || null,
+        getAdmins: () => admins,
+        getAdminAssignments: () => adminAssignments,
+        ensureShiftData: async () => {
+          await fetchAdminsOnce(false);
+          await fetchAdminAssignmentsOnce(false);
+        }
+      });
+      window.__callPlanApi = callPlanApi;
+    } catch (callPlanInitErr) {
+      console.error('Call plan module init failed:', callPlanInitErr);
     }
 
     // === Расчет Статистики Выручки ===

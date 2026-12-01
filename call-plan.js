@@ -1,0 +1,699 @@
+/**
+ * VR Lounge — План обзвона (Clients section).
+ * Spark-safe: getDoc/getDocs + TTL cache, no onSnapshot.
+ * Collections: callPlans/{YYYY-MM-DD}, callTasks/{id}
+ * Does NOT touch payroll / split-pay / bookings listener.
+ */
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  updateDoc,
+  query,
+  where,
+  serverTimestamp,
+} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+export const CALL_QUOTA_PER_ADMIN = 5;
+export const CALL_PLAN_CACHE_MS = 5 * 60 * 1000;
+
+export const CALL_STATUS = {
+  pending: "pending",
+  taken_over: "taken_over",
+  done: "done",
+  no_answer: "no_answer",
+  dead: "dead",
+  callback: "callback",
+  warm: "warm",
+  booked: "booked",
+};
+
+export const CALL_STATUS_LABELS = {
+  pending: "Ждёт звонка",
+  taken_over: "Взяли в работу",
+  done: "Дозвонились",
+  no_answer: "Не взяли",
+  dead: "Номер мёртвый",
+  callback: "Перезвонить",
+  warm: "Тёплый",
+  booked: "Запись или карта",
+};
+
+/** Закрытые для прогресса X/5 */
+export const CALL_CLOSED_STATUSES = new Set([
+  "done",
+  "no_answer",
+  "dead",
+  "callback",
+  "warm",
+  "booked",
+]);
+
+export const CALL_RESULT_ACTIONS = [
+  { status: "done", label: "Дозвонились", tone: "ok" },
+  { status: "no_answer", label: "Не взяли", tone: "mute" },
+  { status: "dead", label: "Номер мёртвый", tone: "bad" },
+  { status: "callback", label: "Перезвонить", tone: "warn" },
+  { status: "warm", label: "Тёплый", tone: "warm" },
+  { status: "booked", label: "Запись или карта", tone: "ok" },
+];
+
+/** Только подтверждённое с сайта; без ночной смены / GTA5 VR */
+export const CALL_SCRIPT_BULLETS = [
+  "Неон и Hit — можно предложить как формат вечера",
+  "Квиз — отдельный формат для компании",
+  "GTA 6 уже на PS5 в зале",
+  "Подарочная карта к Новому году — удобный подарок",
+  "Пакеты дня рождения — готовые сценарии на сайте",
+];
+
+const GIFT_ACTIVE = new Set(["pending", "issued", "partial"]);
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function digitsPhone(phone) {
+  return String(phone || "").replace(/\D/g, "");
+}
+
+function formatDateSafe(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatPhoneDisplay(phoneDigits) {
+  const d = digitsPhone(phoneDigits);
+  if (d.length === 11 && d[0] === "7") {
+    return `+7 (${d.slice(1, 4)}) ${d.slice(4, 7)}-${d.slice(7, 9)}-${d.slice(9, 11)}`;
+  }
+  return phoneDigits || "—";
+}
+
+function statusToneClass(status) {
+  switch (status) {
+    case "done":
+    case "booked":
+      return "bg-emerald-50 text-emerald-800 border-emerald-200";
+    case "warm":
+      return "bg-amber-50 text-amber-900 border-amber-200";
+    case "callback":
+    case "taken_over":
+      return "bg-sky-50 text-sky-900 border-sky-200";
+    case "no_answer":
+      return "bg-gray-100 text-gray-700 border-gray-200";
+    case "dead":
+      return "bg-rose-50 text-rose-800 border-rose-200";
+    case "pending":
+    default:
+      return "bg-white text-gray-700 border-gray-200";
+  }
+}
+
+/**
+ * @param {object} opts
+ * @param {import('firebase/firestore').Firestore} opts.db
+ * @param {() => boolean} opts.isAdmin
+ * @param {() => string|null} [opts.getUid]
+ * @param {() => Array} [opts.getAdmins]
+ * @param {() => Array} [opts.getAdminAssignments]
+ * @param {() => Promise<void>} [opts.ensureShiftData]
+ */
+export function initCallPlanCrm(opts) {
+  const {
+    db,
+    isAdmin,
+    getUid = () => null,
+    getAdmins = () => [],
+    getAdminAssignments = () => [],
+    ensureShiftData = async () => {},
+  } = opts;
+
+  let sectionActive = false;
+  let loadedAt = 0;
+  let loadInFlight = null;
+  let planDoc = null;
+  let tasks = [];
+  let giftByPhone = new Map();
+  let selectedTaskId = null;
+
+  const root = () => document.getElementById("callPlanToday");
+  const listEl = () => document.getElementById("callPlanTaskList");
+  const metaEl = () => document.getElementById("callPlanMeta");
+  const progressEl = () => document.getElementById("callPlanProgress");
+  const emptyEl = () => document.getElementById("callPlanEmpty");
+  const loadingEl = () => document.getElementById("callPlanLoading");
+  const modal = () => document.getElementById("callResultModal");
+
+  function getDebugState() {
+    return {
+      sectionActive,
+      loadedAt,
+      hasRealtimeListener: false,
+      planDate: planDoc?.date || null,
+      tasksCount: tasks.length,
+      cacheAgeMs: loadedAt ? Date.now() - loadedAt : null,
+    };
+  }
+
+  function todayShiftAdmins() {
+    const date = formatDateSafe(new Date());
+    const assignments = getAdminAssignments() || [];
+    const admins = getAdmins() || [];
+    const row = assignments.find((a) => a.date === date || a.id === date) || null;
+    if (!row) return { date, assignment: null, people: [] };
+
+    const people = [];
+    if (row.mainAdminId) {
+      const a = admins.find((x) => x.id === row.mainAdminId);
+      people.push({
+        adminId: row.mainAdminId,
+        adminName: (a && a.name) || "Основной",
+        role: "main",
+      });
+    }
+    if (row.helperAdminId) {
+      const a = admins.find((x) => x.id === row.helperAdminId);
+      people.push({
+        adminId: row.helperAdminId,
+        adminName: (a && a.name) || "Помощник",
+        role: "helper",
+      });
+    }
+    return { date, assignment: row, people };
+  }
+
+  function tasksForAdmin(adminId) {
+    const orderedIds = [];
+    if (planDoc && Array.isArray(planDoc.assignments)) {
+      const slot = planDoc.assignments.find((a) => a.adminId === adminId);
+      if (slot && Array.isArray(slot.taskIds)) orderedIds.push(...slot.taskIds);
+    }
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    const fromPlan = orderedIds.map((id) => byId.get(id)).filter(Boolean);
+    const extras = tasks.filter(
+      (t) => t.assignedAdminId === adminId && !orderedIds.includes(t.id)
+    );
+    return [...fromPlan, ...extras];
+  }
+
+  function progressForAdmin(adminId) {
+    const list = tasksForAdmin(adminId);
+    const closed = list.filter((t) => CALL_CLOSED_STATUSES.has(t.status)).length;
+    return { done: closed, total: CALL_QUOTA_PER_ADMIN, assigned: list.length };
+  }
+
+  async function loadGiftIndex(force) {
+    if (!force && giftByPhone.size > 0) return;
+    try {
+      const snap = await getDocs(collection(db, "giftCards"));
+      const map = new Map();
+      snap.docs.forEach((d) => {
+        const data = d.data() || {};
+        const digits = digitsPhone(data.buyerPhoneDigits || data.buyerPhone);
+        if (!digits) return;
+        if (!GIFT_ACTIVE.has(data.status)) return;
+        const prev = map.get(digits) || [];
+        prev.push({ id: d.id, ...data });
+        map.set(digits, prev);
+      });
+      giftByPhone = map;
+      console.log("[quota] callPlan giftCards getDocs:", snap.size);
+    } catch (err) {
+      console.warn("callPlan gift index:", err);
+      giftByPhone = new Map();
+    }
+  }
+
+  async function loadCallPlanOnce(optsLoad = {}) {
+    const force = !!(optsLoad && optsLoad.force);
+    if (!isAdmin()) {
+      renderEmpty("Войдите как админ, чтобы видеть план обзвона.");
+      return;
+    }
+    if (!force && loadedAt && Date.now() - loadedAt < CALL_PLAN_CACHE_MS && (planDoc || tasks.length >= 0)) {
+      paint();
+      return;
+    }
+    if (loadInFlight) {
+      await loadInFlight;
+      paint();
+      return;
+    }
+
+    const loading = loadingEl();
+    if (loading) loading.classList.remove("hidden");
+    const empty = emptyEl();
+    if (empty) empty.classList.add("hidden");
+
+    loadInFlight = (async () => {
+      await ensureShiftData();
+      const date = formatDateSafe(new Date());
+
+      const planSnap = await getDoc(doc(db, "callPlans", date));
+      planDoc = planSnap.exists() ? { id: planSnap.id, ...planSnap.data() } : null;
+      console.log("[quota] callPlans getDoc:", date, planSnap.exists() ? 1 : 0);
+
+      let loaded = [];
+      try {
+        const q = query(collection(db, "callTasks"), where("planDate", "==", date));
+        const taskSnap = await getDocs(q);
+        loaded = taskSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        console.log("[quota] callTasks getDocs planDate:", loaded.length);
+      } catch (err) {
+        console.warn("callTasks query by planDate failed, fallback taskIds:", err);
+        const ids = new Set();
+        if (planDoc && Array.isArray(planDoc.assignments)) {
+          planDoc.assignments.forEach((a) => (a.taskIds || []).forEach((id) => ids.add(id)));
+        }
+        for (const id of ids) {
+          const tSnap = await getDoc(doc(db, "callTasks", id));
+          if (tSnap.exists()) loaded.push({ id: tSnap.id, ...tSnap.data() });
+        }
+      }
+
+      tasks = loaded;
+      await loadGiftIndex(force);
+      loadedAt = Date.now();
+    })();
+
+    try {
+      await loadInFlight;
+      paint();
+    } catch (err) {
+      console.error("callPlan load failed:", err);
+      renderEmpty("Не удалось загрузить план. Нажмите «Обновить» чуть позже.");
+    } finally {
+      loadInFlight = null;
+      if (loading) loading.classList.add("hidden");
+    }
+  }
+
+  function renderEmpty(message) {
+    const empty = emptyEl();
+    const list = listEl();
+    const loading = loadingEl();
+    if (loading) loading.classList.add("hidden");
+    if (list) list.innerHTML = "";
+    if (empty) {
+      empty.classList.remove("hidden");
+      empty.innerHTML = `<p class="text-sm text-gray-600 leading-relaxed">${escapeHtml(message)}</p>`;
+    }
+  }
+
+  function paintMetaAndProgress() {
+    const { people, assignment } = todayShiftAdmins();
+    const meta = metaEl();
+    const progress = progressEl();
+
+    if (meta) {
+      if (!assignment || people.length === 0) {
+        meta.textContent = "Сегодня в графике никого нет";
+      } else {
+        meta.textContent =
+          "Смена: " +
+          people
+            .map((p) => p.adminName + (p.role === "helper" ? " (помощник)" : ""))
+            .join(" · ");
+      }
+    }
+
+    if (!progress) return;
+    if (!people.length) {
+      progress.innerHTML = "";
+      return;
+    }
+
+    progress.innerHTML = people
+      .map((p) => {
+        const pr = progressForAdmin(p.adminId);
+        const pct = Math.min(100, Math.round((pr.done / CALL_QUOTA_PER_ADMIN) * 100));
+        return `
+          <div class="flex-1 min-w-[140px]">
+            <div class="flex items-baseline justify-between gap-2 mb-1">
+              <span class="text-sm font-medium text-gray-900 truncate">${escapeHtml(p.adminName)}</span>
+              <span class="text-sm tabular-nums text-gray-700">${pr.done}/${CALL_QUOTA_PER_ADMIN}</span>
+            </div>
+            <div class="h-1.5 rounded-full bg-gray-100 overflow-hidden">
+              <div class="h-full rounded-full bg-blue-600 transition-all duration-300" style="width:${pct}%"></div>
+            </div>
+            <p class="mt-1 text-xs text-gray-500">${pr.assigned} в списке</p>
+          </div>`;
+      })
+      .join("");
+  }
+
+  function paintTasks() {
+    const list = listEl();
+    if (!list) return;
+
+    const { people, assignment } = todayShiftAdmins();
+    const date = formatDateSafe(new Date());
+
+    if (!assignment || people.length === 0) {
+      list.innerHTML = "";
+      renderEmpty(
+        "Сегодня в графике никого нет. Когда смена появится в разделе «График», сюда подтянется план обзвона."
+      );
+      return;
+    }
+
+    if (!planDoc && tasks.length === 0) {
+      list.innerHTML = "";
+      renderEmpty(
+        "План на сегодня ещё не собран. Бот соберёт очередь и напишет в группу. Можно нажать «Обновить» позже."
+      );
+      return;
+    }
+
+    const empty = emptyEl();
+    if (empty) empty.classList.add("hidden");
+
+    const ordered = [];
+    const seen = new Set();
+    people.forEach((p) => {
+      tasksForAdmin(p.adminId).forEach((t) => {
+        if (seen.has(t.id)) return;
+        seen.add(t.id);
+        ordered.push({ ...t, _slotAdminName: p.adminName });
+      });
+    });
+    tasks.forEach((t) => {
+      if (seen.has(t.id)) return;
+      seen.add(t.id);
+      ordered.push(t);
+    });
+
+    if (ordered.length === 0) {
+      list.innerHTML = "";
+      renderEmpty("В плане на сегодня пока нет контактов. Обновите позже или проверьте очередь у бота.");
+      return;
+    }
+
+    list.innerHTML = ordered
+      .map((task) => {
+        const status = task.status || "pending";
+        const label = CALL_STATUS_LABELS[status] || status;
+        const gifts = giftByPhone.get(digitsPhone(task.phoneDigits)) || [];
+        const giftBadge = gifts.length
+          ? `<span class="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-lg bg-violet-50 text-violet-800 border border-violet-200"><i class="fas fa-gift"></i>карта</span>`
+          : "";
+        const carried = task.carriedFromDate
+          ? `<span class="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg">хвост с ${escapeHtml(task.carriedFromDate)}</span>`
+          : "";
+        const phone = formatPhoneDisplay(task.phoneDigits);
+        const open = !CALL_CLOSED_STATUSES.has(status);
+        const takeBtn = open
+          ? `<button type="button" data-call-take="${escapeHtml(task.id)}" class="text-sm font-medium text-blue-600 hover:text-blue-800">Взять в работу</button>`
+          : "";
+        return `
+          <article class="rounded-2xl border border-gray-200 px-4 py-3 hover:border-gray-300 transition-colors" data-call-task="${escapeHtml(task.id)}">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2 mb-1">
+                  <h4 class="text-base font-semibold text-gray-900 truncate">${escapeHtml(task.clientName || "Без имени")}</h4>
+                  <span class="text-xs px-2 py-0.5 rounded-lg border ${statusToneClass(status)}">${escapeHtml(label)}</span>
+                  ${giftBadge}
+                  ${carried}
+                </div>
+                <a href="tel:+${escapeHtml(digitsPhone(task.phoneDigits))}" class="text-sm text-blue-600 hover:underline">${escapeHtml(phone)}</a>
+                <p class="text-xs text-gray-500 mt-1">Назначен: ${escapeHtml(task.assignedAdminName || task._slotAdminName || "—")}</p>
+                ${task.resultNote ? `<p class="text-sm text-gray-600 mt-2 line-clamp-2">${escapeHtml(task.resultNote)}</p>` : ""}
+              </div>
+              <div class="flex flex-col items-end gap-2 shrink-0">
+                ${takeBtn}
+                <button type="button" data-call-result="${escapeHtml(task.id)}" class="inline-flex items-center px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">
+                  Результат
+                </button>
+              </div>
+            </div>
+          </article>`;
+      })
+      .join("");
+
+    list.querySelectorAll("[data-call-take]").forEach((btn) => {
+      btn.addEventListener("click", () => takeOver(btn.getAttribute("data-call-take")));
+    });
+    list.querySelectorAll("[data-call-result]").forEach((btn) => {
+      btn.addEventListener("click", () => openResultModal(btn.getAttribute("data-call-result")));
+    });
+
+    void date;
+  }
+
+  function paint() {
+    paintMetaAndProgress();
+    paintTasks();
+  }
+
+  function operatorAdmin() {
+    const { people } = todayShiftAdmins();
+    if (people.length === 1) return people[0];
+    // Несколько в смене — берём первого (основного); бот/CRM не связывают Auth UID↔admins
+    return people[0] || null;
+  }
+
+  async function takeOver(taskId) {
+    if (!isAdmin()) {
+      alert("Нужна авторизация админа");
+      return;
+    }
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    const op = operatorAdmin();
+    if (!op) {
+      alert("Сегодня нет смены в графике — сначала назначьте админов.");
+      return;
+    }
+    if (task.assignedAdminId === op.adminId && task.status === "taken_over") {
+      openResultModal(taskId);
+      return;
+    }
+    try {
+      const prev = task.assignedAdminId || null;
+      await updateDoc(doc(db, "callTasks", taskId), {
+        status: "taken_over",
+        previousAssigneeId: prev && prev !== op.adminId ? prev : task.previousAssigneeId || null,
+        assignedAdminId: op.adminId,
+        assignedAdminName: op.adminName,
+        updatedAt: serverTimestamp(),
+      });
+      task.status = "taken_over";
+      task.previousAssigneeId = prev && prev !== op.adminId ? prev : task.previousAssigneeId || null;
+      task.assignedAdminId = op.adminId;
+      task.assignedAdminName = op.adminName;
+      paint();
+      openResultModal(taskId);
+    } catch (err) {
+      console.error(err);
+      alert("Не удалось взять в работу: " + (err.message || err));
+    }
+  }
+
+  function openResultModal(taskId) {
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    selectedTaskId = taskId;
+    const m = modal();
+    if (!m) return;
+
+    const nameEl = m.querySelector("[data-call-modal-name]");
+    const phoneEl = m.querySelector("[data-call-modal-phone]");
+    const noteEl = m.querySelector("[data-call-modal-note]");
+    const commentsEl = m.querySelector("[data-call-modal-comments]");
+    const recommendEl = m.querySelector("[data-call-modal-recommend]");
+    const birthList = m.querySelector("[data-call-modal-birth-list]");
+    const actions = m.querySelector("[data-call-modal-actions]");
+
+    if (nameEl) nameEl.textContent = task.clientName || "Клиент";
+    if (phoneEl) {
+      phoneEl.textContent = formatPhoneDisplay(task.phoneDigits);
+      phoneEl.href = "tel:+" + digitsPhone(task.phoneDigits);
+    }
+    if (noteEl) noteEl.value = task.resultNote || "";
+    if (commentsEl) commentsEl.value = "";
+    if (recommendEl) recommendEl.value = "";
+    if (birthList) {
+      birthList.innerHTML = birthRowHtml({ date: "", name: "" });
+    }
+    if (actions) {
+      actions.innerHTML = CALL_RESULT_ACTIONS.map(
+        (a) =>
+          `<button type="button" data-call-save-status="${a.status}" class="px-3 py-2 rounded-xl border border-gray-200 text-sm font-medium text-gray-800 hover:bg-gray-50">${escapeHtml(a.label)}</button>`
+      ).join("");
+      actions.querySelectorAll("[data-call-save-status]").forEach((btn) => {
+        btn.addEventListener("click", () =>
+          saveResult(btn.getAttribute("data-call-save-status"))
+        );
+      });
+    }
+
+    const birthListEl = m.querySelector("[data-call-modal-birth-list]");
+    if (birthListEl) bindBirthRemoves(birthListEl);
+    m.classList.remove("hidden");
+  }
+
+  function birthRowHtml(entry) {
+    return `
+      <div class="call-birth-row flex flex-wrap items-center gap-2">
+        <input type="date" class="call-birth-date rounded-xl border border-gray-300 px-3 py-2 text-sm" value="${escapeHtml(entry.date || "")}" />
+        <input type="text" class="call-birth-name flex-1 min-w-[120px] rounded-xl border border-gray-300 px-3 py-2 text-sm" placeholder="Имя ребёнка / кого" value="${escapeHtml(entry.name || "")}" />
+        <button type="button" class="call-birth-remove text-gray-400 hover:text-rose-600 px-2" title="Убрать"><i class="fas fa-times"></i></button>
+      </div>`;
+  }
+
+  function closeResultModal() {
+    const m = modal();
+    if (m) m.classList.add("hidden");
+    selectedTaskId = null;
+  }
+
+  async function saveResult(status) {
+    if (!selectedTaskId || !isAdmin()) return;
+    const task = tasks.find((t) => t.id === selectedTaskId);
+    if (!task) return;
+    const m = modal();
+    const note = (m?.querySelector("[data-call-modal-note]")?.value || "").trim();
+    const comments = (m?.querySelector("[data-call-modal-comments]")?.value || "").trim();
+    const recommend = (m?.querySelector("[data-call-modal-recommend]")?.value || "").trim();
+    const birthDates = [];
+    m?.querySelectorAll(".call-birth-row").forEach((row) => {
+      const date = row.querySelector(".call-birth-date")?.value || "";
+      const name = (row.querySelector(".call-birth-name")?.value || "").trim();
+      if (date) birthDates.push({ date, name });
+    });
+
+    let resultNote = note;
+    if (recommend) {
+      resultNote = (resultNote ? resultNote + "\n" : "") + "Рекомендация: " + recommend;
+    }
+
+    try {
+      await updateDoc(doc(db, "callTasks", task.id), {
+        status,
+        resultNote,
+        updatedAt: serverTimestamp(),
+      });
+      task.status = status;
+      task.resultNote = resultNote;
+
+      if (task.clientId || task.phoneDigits) {
+        await patchClientFromCall({
+          clientId: task.clientId,
+          phoneDigits: task.phoneDigits,
+          comments,
+          birthDates,
+          resultNote,
+        });
+      }
+
+      closeResultModal();
+      paint();
+    } catch (err) {
+      console.error(err);
+      alert("Не удалось сохранить: " + (err.message || err));
+    }
+  }
+
+  async function patchClientFromCall({ clientId, phoneDigits, comments, birthDates, resultNote }) {
+    let ref = null;
+    if (clientId) {
+      ref = doc(db, "clients", clientId);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) ref = null;
+    }
+    if (!ref && phoneDigits) {
+      const q = query(collection(db, "clients"), where("phoneDigits", "==", digitsPhone(phoneDigits)));
+      const snap = await getDocs(q);
+      if (!snap.empty) ref = snap.docs[0].ref;
+    }
+    if (!ref) return;
+
+    const snap = await getDoc(ref);
+    const data = snap.data() || {};
+    const patch = { updatedAt: serverTimestamp() };
+
+    if (birthDates && birthDates.length) {
+      const existing = Array.isArray(data.birthDates) ? data.birthDates.slice() : [];
+      birthDates.forEach((b) => {
+        if (!existing.some((e) => e.date === b.date && (e.name || "") === (b.name || ""))) {
+          existing.push(b);
+        }
+      });
+      patch.birthDates = existing;
+    }
+
+    const chunks = [];
+    if (comments) chunks.push(comments);
+    if (resultNote) chunks.push("[обзвон] " + resultNote);
+    if (chunks.length) {
+      const prev = (data.comments || "").trim();
+      const add = chunks.join("\n");
+      patch.comments = prev ? prev + "\n" + add : add;
+    }
+
+    if (Object.keys(patch).length > 1) {
+      await updateDoc(ref, patch);
+      console.log("[callPlan] clients patched", ref.id);
+    }
+  }
+
+  function wireUi() {
+    const r = root();
+    if (!r || r.dataset.wired === "1") return;
+    r.dataset.wired = "1";
+
+    r.querySelector("[data-call-refresh]")?.addEventListener("click", () => {
+      loadCallPlanOnce({ force: true });
+    });
+
+    r.querySelector("[data-call-script-toggle]")?.addEventListener("click", () => {
+      const panel = r.querySelector("[data-call-script-panel]");
+      if (!panel) return;
+      panel.classList.toggle("hidden");
+    });
+
+    const m = modal();
+    m?.querySelector("[data-call-modal-close]")?.addEventListener("click", closeResultModal);
+    m?.addEventListener("click", (e) => {
+      if (e.target === m) closeResultModal();
+    });
+    m?.querySelector("[data-call-modal-add-birth]")?.addEventListener("click", () => {
+      const list = m.querySelector("[data-call-modal-birth-list]");
+      if (!list) return;
+      list.insertAdjacentHTML("beforeend", birthRowHtml({ date: "", name: "" }));
+      bindBirthRemoves(list);
+    });
+  }
+
+  function bindBirthRemoves(list) {
+    list.querySelectorAll(".call-birth-remove").forEach((btn) => {
+      if (btn._bound) return;
+      btn._bound = true;
+      btn.addEventListener("click", () => btn.closest(".call-birth-row")?.remove());
+    });
+  }
+
+  wireUi();
+
+  return {
+    activate: (o) => {
+      sectionActive = true;
+      wireUi();
+      return loadCallPlanOnce(o || {});
+    },
+    pause: () => {
+      sectionActive = false;
+    },
+    refresh: (force = true) => loadCallPlanOnce({ force }),
+    getDebugState,
+  };
+}
