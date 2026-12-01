@@ -69,14 +69,12 @@ export const CALL_RESULT_ACTIONS = [
   { status: "booked", label: "Запись или карта", tone: "ok" },
 ];
 
-/** Только подтверждённое с сайта; без ночной смены / GTA5 VR */
-export const CALL_SCRIPT_BULLETS = [
-  "Неон и Hit — можно предложить как формат вечера",
-  "Квиз — отдельный формат для компании",
-  "GTA 6 уже на PS5 в зале",
-  "Подарочная карта к Новому году — удобный подарок",
-  "Пакеты дня рождения — готовые сценарии на сайте",
-];
+/** Разговорный скрипт обзвона — разметка в index.html `#callPlanToday [data-call-script-panel]` */
+export const CALL_SCRIPT_GIFT_URL =
+  "https://vr-lounge.github.io/vr-lounge-redesign/?autogift=1";
+
+/** Не обещать клиенту */
+export const CALL_SCRIPT_FORBIDDEN_PROMISES = ["ночная смена", "GTA 5 VR"];
 
 const GIFT_ACTIVE = new Set(["pending", "issued", "partial"]);
 
