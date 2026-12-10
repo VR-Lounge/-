@@ -426,6 +426,7 @@ export function initCallPlanCrm(opts) {
         clients,
         pastOpenTasks,
         recentTasks,
+        commentSinceDate: "2026-12-02",
         quota: CALL_QUOTA_PER_ADMIN,
         source,
       });
@@ -933,12 +934,12 @@ export function initCallPlanCrm(opts) {
   let saveResultInFlight = null;
 
   /**
-   * При финальном результате закрываем осиротевшие open/retry задачиски
-   * того же телефона (хвост с прошлых дат), иначе они снова попадут в план.
+   * После любого сохранённого результата (вкл. no_answer/callback)
+   * закрываем осиротевшие open-таски того же телефона.
    */
   async function closeSiblingCarryTasks(task, status) {
     const phone = digitsPhone(task.phoneDigits);
-    if (!phone || !CALL_FINAL_STATUSES.has(status)) return;
+    if (!phone || !CALL_CLOSED_STATUSES.has(status)) return;
     let snap;
     try {
       // одно поле phoneDigits — авто-индекс, без composite / onSnapshot
@@ -956,7 +957,7 @@ export function initCallPlanCrm(opts) {
       if (d.id === task.id) return;
       const data = d.data() || {};
       const st = data.status || "pending";
-      if (!CALL_CARRY_STATUSES.has(st)) return;
+      if (!CALL_OPEN_STATUSES.has(st) && !CALL_CARRY_STATUSES.has(st)) return;
       batch.set(
         d.ref,
         {

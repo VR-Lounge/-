@@ -21,34 +21,149 @@ export const CALL_FINAL_STATUSES = new Set([
 ]);
 
 /**
- * Промежуточные результаты: задача дня закрыта, но контакт
- * может вернуться в хвост следующей смены.
+ * Промежуточные результаты: задача дня закрыта.
+ * Повторный набор — только через свежую квоту после cooldown,
+ * не как красный «хвост — не отработан».
  */
 export const CALL_RETRY_STATUSES = new Set(["no_answer", "callback"]);
 
-/** Что подхватываем как хвост с прошлых дат */
-export const CALL_CARRY_STATUSES = new Set([
-  ...CALL_OPEN_STATUSES,
-  ...CALL_RETRY_STATUSES,
-]);
+/**
+ * Хвост с прошлых дат = только реально не отработанные.
+ * no_answer/callback уже отмечены админом → не «Взять в работу».
+ */
+export const CALL_CARRY_STATUSES = new Set([...CALL_OPEN_STATUSES]);
 
 /**
  * Любой зафиксированный результат звонка (UI модалки / «закрыли задачу дня»).
- * Промежуточные no_answer/callback тоже сюда — контакт уже трогали сегодня.
+ * Промежуточные no_answer/callback тоже сюда — контакт уже трогали.
  */
 export const CALL_CLOSED_STATUSES = new Set([
   ...CALL_FINAL_STATUSES,
   ...CALL_RETRY_STATUSES,
 ]);
 
-/** Не брать в свежую очередь, если финально закрывали за N дней */
+/**
+ * Cooldown свежей очереди: финалы + retry (Не взяли / Перезвонить).
+ * dead — навсегда (отдельно через deadPhones).
+ */
+export const CALL_COOLDOWN_STATUSES = new Set([
+  ...CALL_FINAL_STATUSES,
+  ...CALL_RETRY_STATUSES,
+]);
+
+/** Не брать в свежую очередь, если закрывали за N дней */
 export const CALL_RECENT_COOLDOWN_DAYS = 14;
 
-/** Старый open/retry после переноса в новый день */
+/** Старый open после переноса / комментария-обзвона */
 export const CALL_SUPERSEDED_STATUS = "superseded";
+
+/** Русские ярлыки результата → status (как в call-plan.js / comments) */
+export const CALL_RESULT_LABEL_TO_STATUS = {
+  дозвонились: "done",
+  "не взяли": "no_answer",
+  "номер мёртвый": "dead",
+  "номер мертвый": "dead",
+  перезвонить: "callback",
+  тёплый: "warm",
+  теплый: "warm",
+  "запись или карта": "booked",
+  запись: "booked",
+  "взяли в работу": "taken_over",
+};
+
+/** Штамп в clients.comments: [обзвон DD.MM.YYYY HH:MM] … */
+export const CALL_COMMENT_STAMP_RE =
+  /\[обзвон\s+(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?\]\s*([^\n\[]*)/gi;
 
 export function digitsPhone(phone) {
   return String(phone || "").replace(/\D/g, "");
+}
+
+/** DD.MM.YYYY → YYYY-MM-DD */
+export function dmyToIso(dd, mm, yyyy) {
+  const d = String(dd || "").padStart(2, "0");
+  const m = String(mm || "").padStart(2, "0");
+  const y = String(yyyy || "");
+  if (!/^\d{4}$/.test(y) || !/^\d{2}$/.test(m) || !/^\d{2}$/.test(d)) return null;
+  return `${y}-${m}-${d}`;
+}
+
+export function statusFromCallResultLabel(label) {
+  const key = String(label || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+  if (!key) return null;
+  if (CALL_RESULT_LABEL_TO_STATUS[key]) return CALL_RESULT_LABEL_TO_STATUS[key];
+  for (const [ru, st] of Object.entries(CALL_RESULT_LABEL_TO_STATUS)) {
+    if (key.startsWith(ru)) return st;
+  }
+  return null;
+}
+
+/**
+ * Парсит все штампы [обзвон …] из comments клиента.
+ * @returns {Array<{date:string, status:string|null, label:string, raw:string}>}
+ */
+export function parseCallCommentLogs(comments) {
+  const text = String(comments || "");
+  if (!text.includes("[обзвон")) return [];
+  const out = [];
+  const re = new RegExp(CALL_COMMENT_STAMP_RE.source, "gi");
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const date = dmyToIso(m[1], m[2], m[3]);
+    if (!date) continue;
+    const label = String(m[6] || "").trim();
+    out.push({
+      date,
+      status: statusFromCallResultLabel(label),
+      label,
+      raw: m[0],
+    });
+  }
+  return out;
+}
+
+/** Последний (по дате, затем порядку в тексте) лог обзвона */
+export function latestCallCommentLog(comments) {
+  const logs = parseCallCommentLogs(comments);
+  if (!logs.length) return null;
+  let best = logs[0];
+  for (let i = 1; i < logs.length; i++) {
+    const cur = logs[i];
+    if (cur.date > best.date) best = cur;
+    else if (cur.date === best.date) best = cur;
+  }
+  return best;
+}
+
+/**
+ * Телефоны, у которых в comments есть обзвон-лог с date >= sinceDate (YYYY-MM-DD).
+ * @returns {Map<string, {date:string, status:string|null, label:string}>}
+ */
+export function commentWorkedPhones(clients, sinceDate) {
+  const since = String(sinceDate || "");
+  /** @type {Map<string, {date:string, status:string|null, label:string}>} */
+  const map = new Map();
+  for (const c of Array.isArray(clients) ? clients : []) {
+    const phone = digitsPhone(c.phoneDigits || c.phone);
+    if (!phone) continue;
+    const logs = parseCallCommentLogs(c.comments);
+    let best = null;
+    for (const log of logs) {
+      if (since && log.date < since) continue;
+      if (!best || log.date >= best.date) best = log;
+    }
+    if (best) {
+      map.set(phone, {
+        date: best.date,
+        status: best.status,
+        label: best.label,
+      });
+    }
+  }
+  return map;
 }
 
 export function shiftDateByDays(dateStr, deltaDays) {
@@ -90,12 +205,25 @@ export function taskIdFor(planDate, phoneDigits) {
 
 /**
  * Один телефон → одна «исходная» задача для хвоста:
- * берём самую свежую carry-статусную, игнорируем телефоны с финалом.
+ * берём самую свежую open-статусную; игнор финалов / retry / comment-логов.
+ *
+ * @param {object} opts
+ * @param {Array<object>} opts.pastOpenTasks
+ * @param {Array<object>} opts.recentTasks
+ * @param {string} opts.planDate
+ * @param {Map<string, {date:string, status?:string|null}>} [opts.commentWorked]
  */
-export function selectCarrySources({ pastOpenTasks, recentTasks, planDate }) {
+export function selectCarrySources({
+  pastOpenTasks,
+  recentTasks,
+  planDate,
+  commentWorked,
+}) {
   const deadPhones = new Set();
   const finalPhones = new Set();
   const byPhone = new Map();
+  const commentMap =
+    commentWorked instanceof Map ? commentWorked : new Map();
 
   const scanTasks = Array.isArray(recentTasks) ? recentTasks : [];
   for (const t of scanTasks) {
@@ -107,7 +235,8 @@ export function selectCarrySources({ pastOpenTasks, recentTasks, planDate }) {
       deadPhones.add(phone);
       finalPhones.add(phone);
     }
-    if (CALL_FINAL_STATUSES.has(st) && taskDate && taskDate < planDate) {
+    // Любой закрытый результат (вкл. no_answer/callback) — не в «хвост не отработан»
+    if (CALL_CLOSED_STATUSES.has(st) && taskDate && taskDate < planDate) {
       finalPhones.add(phone);
     }
   }
@@ -120,12 +249,18 @@ export function selectCarrySources({ pastOpenTasks, recentTasks, planDate }) {
     .filter((t) => t.phoneDigits && CALL_CARRY_STATUSES.has(t.status || "pending"))
     .filter((t) => String(t.planDate || "") < planDate);
 
-  /** Осиротевшие open/retry у телефонов с финалом — закрыть, иначе через cooldown вернутся */
+  /** Осиротевшие open у телефонов с результатом / comment-логом — закрыть */
   const blockedSourceIds = [];
   /** Более старые дубли того же телефона (не выбранные как carry-source) */
   const duplicateOlderIds = [];
   for (const t of pastOpenAll) {
-    if (deadPhones.has(t.phoneDigits) || finalPhones.has(t.phoneDigits)) {
+    // Любой comment-лог в окне sinceDate = уже обзвонен → не «хвост не отработан»
+    const commentHit = commentMap.get(t.phoneDigits);
+    if (
+      deadPhones.has(t.phoneDigits) ||
+      finalPhones.has(t.phoneDigits) ||
+      commentHit
+    ) {
       if (t.id) blockedSourceIds.push(String(t.id));
       continue;
     }
@@ -163,10 +298,11 @@ export function selectCarrySources({ pastOpenTasks, recentTasks, planDate }) {
  * @param {string} input.planDate YYYY-MM-DD
  * @param {Array<{adminId:string, adminName:string, role?:string}>} input.people смена
  * @param {Array<object>} input.clients документы clients
- * @param {Array<object>} input.pastOpenTasks open/retry callTasks с planDate < planDate
- * @param {Array<object>} input.recentTasks callTasks за cooldown-окно (для dead/final/recent)
+ * @param {Array<object>} input.pastOpenTasks open callTasks с planDate < planDate
+ * @param {Array<object>} input.recentTasks callTasks за cooldown-окно (для dead/closed/recent)
  * @param {number} [input.quota]
  * @param {"crm"|"bot"|"manual"} [input.source]
+ * @param {string} [input.commentSinceDate] нижняя граница логов comments (по умолч. cooldown cutoff)
  */
 export function buildDailyCallPlan(input) {
   const planDate = String(input.planDate || "").trim();
@@ -181,6 +317,10 @@ export function buildDailyCallPlan(input) {
     return { ok: false, reason: "no_shift" };
   }
 
+  const cooldownCutoff = shiftDateByDays(planDate, -CALL_RECENT_COOLDOWN_DAYS);
+  const commentSince = String(input.commentSinceDate || cooldownCutoff);
+  const commentWorked = commentWorkedPhones(input.clients, commentSince);
+
   const {
     sources: pastOpen,
     deadPhones,
@@ -190,22 +330,35 @@ export function buildDailyCallPlan(input) {
     pastOpenTasks: input.pastOpenTasks,
     recentTasks: input.recentTasks,
     planDate,
+    commentWorked,
   });
 
   const recentClosedPhones = new Set(finalPhones);
   const openPhones = new Set(pastOpen.map((t) => t.phoneDigits));
+
+  // Comment-логи в cooldown-окне — как закрытый результат (не свежая квота / не хвост)
+  for (const [phone, hit] of commentWorked) {
+    if (hit && hit.date && hit.date <= planDate) {
+      recentClosedPhones.add(phone);
+      if (hit.status === "dead") deadPhones.add(phone);
+    }
+  }
 
   const scanTasks = Array.isArray(input.recentTasks) ? input.recentTasks : [];
   for (const t of scanTasks) {
     const phone = digitsPhone(t.phoneDigits || t.clientPhone);
     if (!phone) continue;
     const st = t.status || "pending";
-    // cooldown только по финальным — retry уходит в хвост, не в «свежие»
-    if (CALL_FINAL_STATUSES.has(st) && t.planDate && t.planDate < planDate) {
+    // cooldown по любому закрытому результату (вкл. no_answer/callback)
+    if (CALL_COOLDOWN_STATUSES.has(st) && t.planDate && t.planDate < planDate) {
       recentClosedPhones.add(phone);
     }
     if (CALL_CARRY_STATUSES.has(st) && t.planDate && t.planDate < planDate) {
-      if (!finalPhones.has(phone) && !deadPhones.has(phone)) {
+      if (
+        !finalPhones.has(phone) &&
+        !deadPhones.has(phone) &&
+        !commentWorked.has(phone)
+      ) {
         openPhones.add(phone);
       }
     }

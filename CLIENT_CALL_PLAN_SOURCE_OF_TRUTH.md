@@ -30,10 +30,12 @@
 | **Бот** | `/callplan` если плана нет — сначала собрать, потом notify; polling listener тоже `autoGenerate` |
 
 Идемпотентность: если `callPlans/{date}` уже есть и в `assignments` есть `taskIds` — **не** пересобирать (кроме явного force / кнопки «Собрать»).  
-Cooldown свежей очереди: **14 дней** после **финального** статуса (`done` / `warm` / `booked`); `dead` — навсегда вне очереди.  
-`no_answer` / `callback` → **хвост** следующей смены (не свежая квота).  
+Cooldown свежей очереди: **14 дней** после любого закрытого результата (`done` / `warm` / `booked` / `no_answer` / `callback`); `dead` — навсегда вне очереди.  
+**Хвост «не отработан»** = только `pending` / `taken_over` без результата.  
+`no_answer` / `callback` **не** красный хвост и не кнопка «Взять в работу» — повторный набор только через свежую квоту после cooldown.  
+Штамп в `clients.comments` вида `[обзвон DD.MM.YYYY …]` (с **02.12.2026**) = контакт уже обзвонен; открытые `callTasks` того же телефона закрываются / `superseded`, в хвост не попадают.  
 При переносе хвоста исходная задача → `superseded` (чтобы не плодить вечные `pending`).  
-Финальный результат на сегодняшней задаче также supersede’ит осиротевшие open/retry того же `phoneDigits`.
+Любой сохранённый результат дня supersede’ит осиротевшие open того же `phoneDigits`.
 
 ---
 
@@ -93,9 +95,9 @@ Cooldown свежей очереди: **14 дней** после **финаль�
 | `superseded` | Перенесено (служебный; не в плане дня) |
 
 **Финальные** (не в хвост; cooldown / forever): `done`, `dead`, `warm`, `booked`.  
-**Retry → хвост**: `no_answer`, `callback`.  
+**Retry → cooldown (не хвост)**: `no_answer`, `callback`.  
 **Открытые сегодня**: `pending`, `taken_over`.  
-**Carry-источники** (past open): `pending` + `taken_over` + `no_answer` + `callback`, **кроме** телефонов с любым финалом в окне.  
+**Carry-источники** (past open): только `pending` + `taken_over`, **кроме** телефонов с закрытым результатом / штампом `[обзвон …]` ≥ даты назначения.  
 Прогресс X/5: только `done`, `booked`, `warm`, `dead`.  
 Теги UI: зелёный (`taken_over`/`done`/`warm`/`booked`), жёлтый (`no_answer`/`callback`), красный (`pending`/`dead`/хвост).
 

@@ -3067,7 +3067,7 @@ async function loadShiftPeopleForCallPlan(planDate) {
 
 async function fetchOpenPastCallTasks(planDate) {
   const queue = await loadCallPlanQueueModule();
-  const carryStatuses = queue.CALL_CARRY_STATUSES || new Set(['pending', 'taken_over', 'no_answer', 'callback']);
+  const carryStatuses = queue.CALL_CARRY_STATUSES || new Set(['pending', 'taken_over']);
   const open = [];
   for (const status of carryStatuses) {
     const snap = await db.collection('callTasks').where('status', '==', status).get();
@@ -3128,6 +3128,7 @@ async function ensureCallPlanGenerated(planDate, opts = {}) {
     clients,
     pastOpenTasks,
     recentTasks,
+    commentSinceDate: '2026-12-02',
     quota: queue.CALL_QUOTA_PER_ADMIN,
     source: 'bot',
   });

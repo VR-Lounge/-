@@ -82,6 +82,7 @@ const built = queue.buildDailyCallPlan({
   clients,
   pastOpenTasks,
   recentTasks,
+  commentSinceDate: "2026-12-02",
   quota: queue.CALL_QUOTA_PER_ADMIN,
   source: "manual",
 });
