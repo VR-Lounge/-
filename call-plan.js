@@ -19,6 +19,10 @@ import {
 import {
   CALL_QUOTA_PER_ADMIN as QUEUE_QUOTA,
   CALL_OPEN_STATUSES,
+  CALL_CARRY_STATUSES,
+  CALL_FINAL_STATUSES,
+  CALL_CLOSED_STATUSES as QUEUE_CLOSED,
+  CALL_SUPERSEDED_STATUS,
   CALL_RECENT_COOLDOWN_DAYS,
   buildDailyCallPlan,
   digitsPhone as queueDigitsPhone,
@@ -37,6 +41,7 @@ export const CALL_STATUS = {
   callback: "callback",
   warm: "warm",
   booked: "booked",
+  superseded: CALL_SUPERSEDED_STATUS,
 };
 
 export const CALL_STATUS_LABELS = {
@@ -48,23 +53,15 @@ export const CALL_STATUS_LABELS = {
   callback: "Перезвонить",
   warm: "Тёплый",
   booked: "Запись или карта",
+  superseded: "Перенесено",
 };
 
-/**
- * Закрытые для cooldown/очереди (не тащить снова как «свежий»).
- * Промежуточные no_answer/callback тоже сюда — контакт уже трогали.
- */
-export const CALL_CLOSED_STATUSES = new Set([
-  "done",
-  "no_answer",
-  "dead",
-  "callback",
-  "warm",
-  "booked",
-]);
+/** Закрытые результаты дня (модалка). Канон — call-plan-queue.js */
+export const CALL_CLOSED_STATUSES = QUEUE_CLOSED;
+export const CALL_FINAL_RESULT_STATUSES = CALL_FINAL_STATUSES;
 
 /**
- * Прогресс X/5: только реально закрытые задачи.
+ * Прогресс X/5: только финально закрытые задачи.
  * pending / taken_over / no_answer / callback — не выполненные.
  */
 export const CALL_PROGRESS_DONE_STATUSES = new Set([
@@ -142,6 +139,8 @@ function statusToneClass(status, { carried = false } = {}) {
     case "dead":
     case "pending":
       return "bg-red-100 text-red-800 border-red-300";
+    case "superseded":
+      return "bg-gray-100 text-gray-700 border-gray-200";
     default: {
       const _exhaustive = status;
       void _exhaustive;
@@ -284,7 +283,7 @@ export function initCallPlanCrm(opts) {
 
   async function fetchOpenPastTasks(planDate) {
     const open = [];
-    for (const status of CALL_OPEN_STATUSES) {
+    for (const status of CALL_CARRY_STATUSES) {
       try {
         const snap = await getDocs(
           query(collection(db, "callTasks"), where("status", "==", status))
@@ -332,20 +331,57 @@ export function initCallPlanCrm(opts) {
     if (!prev.createdAt) planPayload.createdAt = now;
     // не затираем TG-идемпотентность при пересборке
     batch.set(planRef, planPayload, { merge: true });
+
     for (const task of built.tasks) {
       const { id, ...rest } = task;
-      batch.set(doc(db, "callTasks", id), {
+      const taskRef = doc(db, "callTasks", id);
+      const existingSnap = await getDoc(taskRef);
+      if (existingSnap.exists()) {
+        const existing = existingSnap.data() || {};
+        const existingStatus = existing.status || "pending";
+        // Не затираем уже зафиксированный результат при force-пересборке
+        if (CALL_CLOSED_STATUSES.has(existingStatus)) {
+          batch.set(
+            taskRef,
+            {
+              assignedAdminId: rest.assignedAdminId,
+              assignedAdminName: rest.assignedAdminName,
+              updatedAt: now,
+            },
+            { merge: true }
+          );
+          continue;
+        }
+      }
+      batch.set(taskRef, {
         ...rest,
-        createdAt: now,
+        createdAt: existingSnap.exists()
+          ? existingSnap.data()?.createdAt || now
+          : now,
         updatedAt: now,
       });
     }
+
+    for (const sourceId of built.supersededSourceIds || []) {
+      batch.set(
+        doc(db, "callTasks", sourceId),
+        {
+          status: CALL_SUPERSEDED_STATUS,
+          supersededByPlanDate: built.plan.date,
+          updatedAt: now,
+        },
+        { merge: true }
+      );
+    }
+
     await batch.commit();
     console.log(
       "[callPlan] generated",
       built.plan.date,
       "tasks:",
       built.tasks.length,
+      "superseded:",
+      (built.supersededSourceIds || []).length,
       "source:",
       built.plan.source
     );
@@ -894,8 +930,53 @@ export function initCallPlanCrm(opts) {
     return `${dd}.${mm}.${yyyy} ${hh}:${mi}`;
   }
 
+  let saveResultInFlight = null;
+
+  /**
+   * При финальном результате закрываем осиротевшие open/retry задачиски
+   * того же телефона (хвост с прошлых дат), иначе они снова попадут в план.
+   */
+  async function closeSiblingCarryTasks(task, status) {
+    const phone = digitsPhone(task.phoneDigits);
+    if (!phone || !CALL_FINAL_STATUSES.has(status)) return;
+    let snap;
+    try {
+      // одно поле phoneDigits — авто-индекс, без composite / onSnapshot
+      snap = await getDocs(
+        query(collection(db, "callTasks"), where("phoneDigits", "==", phone))
+      );
+      console.log("[quota] callTasks sibling by phone:", snap.size);
+    } catch (err) {
+      console.warn("closeSiblingCarryTasks", err);
+      return;
+    }
+    const batch = writeBatch(db);
+    let ops = 0;
+    snap.docs.forEach((d) => {
+      if (d.id === task.id) return;
+      const data = d.data() || {};
+      const st = data.status || "pending";
+      if (!CALL_CARRY_STATUSES.has(st)) return;
+      batch.set(
+        d.ref,
+        {
+          status: CALL_SUPERSEDED_STATUS,
+          supersededByTaskId: task.id,
+          supersededByStatus: status,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      ops += 1;
+      const local = tasks.find((t) => t.id === d.id);
+      if (local) local.status = CALL_SUPERSEDED_STATUS;
+    });
+    if (ops) await batch.commit();
+  }
+
   async function saveResult() {
     if (!selectedTaskId || !isAdmin()) return;
+    if (saveResultInFlight) return saveResultInFlight;
     if (!selectedResultStatus) {
       alert("Выберите, как прошёл звонок");
       return;
@@ -924,36 +1005,46 @@ export function initCallPlanCrm(opts) {
       saveBtn.textContent = "Сохраняем…";
     }
 
-    try {
-      await updateDoc(doc(db, "callTasks", task.id), {
-        status,
-        resultNote,
-        updatedAt: serverTimestamp(),
-      });
-      task.status = status;
-      task.resultNote = resultNote;
-
-      if (task.clientId || task.phoneDigits) {
-        await patchClientFromCall({
-          clientId: task.clientId,
-          phoneDigits: task.phoneDigits,
-          birthDates,
-          note,
-          recommend,
+    saveResultInFlight = (async () => {
+      try {
+        await updateDoc(doc(db, "callTasks", task.id), {
           status,
+          resultNote,
+          updatedAt: serverTimestamp(),
         });
-      }
+        task.status = status;
+        task.resultNote = resultNote;
 
-      closeResultModal();
-      paint();
-    } catch (err) {
-      console.error(err);
-      alert("Не удалось сохранить: " + (err.message || err));
-    } finally {
-      if (saveBtn) {
-        saveBtn.disabled = false;
-        saveBtn.textContent = "Сохранить";
+        await closeSiblingCarryTasks(task, status);
+
+        if (task.clientId || task.phoneDigits) {
+          await patchClientFromCall({
+            clientId: task.clientId,
+            phoneDigits: task.phoneDigits,
+            birthDates,
+            note,
+            recommend,
+            status,
+          });
+        }
+
+        closeResultModal();
+        paint();
+      } catch (err) {
+        console.error(err);
+        alert("Не удалось сохранить: " + (err.message || err));
+      } finally {
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = "Сохранить";
+        }
       }
+    })();
+
+    try {
+      await saveResultInFlight;
+    } finally {
+      saveResultInFlight = null;
     }
   }
 
@@ -963,6 +1054,8 @@ export function initCallPlanCrm(opts) {
     if (!client) return;
     if (localPatch.comments != null) client.comments = localPatch.comments;
     if (localPatch.birthDates) client.birthDates = localPatch.birthDates;
+    if (localPatch.phoneDead != null) client.phoneDead = localPatch.phoneDead;
+    if (localPatch.lastCallStatus != null) client.lastCallStatus = localPatch.lastCallStatus;
   }
 
   async function patchClientFromCall({
@@ -1016,6 +1109,16 @@ export function initCallPlanCrm(opts) {
       const add = lines.join("\n");
       patch.comments = prev ? prev + "\n\n" + add : add;
       localPatch.comments = patch.comments;
+    }
+
+    if (status) {
+      patch.lastCallStatus = status;
+      patch.lastCallAt = serverTimestamp();
+      localPatch.lastCallStatus = status;
+    }
+    if (status === "dead") {
+      patch.phoneDead = true;
+      localPatch.phoneDead = true;
     }
 
     if (Object.keys(patch).length > 1) {

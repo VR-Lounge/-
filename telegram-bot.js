@@ -2871,7 +2871,6 @@ async function deliverGiftCardLink(card, cardId, opts = {}) {
 
 const CALL_PLAN_CRM_URL = 'https://vr-lounge.github.io/-/';
 const OPEN_CALL_STATUSES = new Set(['pending', 'no_answer', 'callback', 'warm']);
-const CALL_PLAN_OPEN_STATUSES = new Set(['pending', 'taken_over']);
 let callPlanQueueModulePromise = null;
 
 async function loadCallPlanQueueModule() {
@@ -2942,6 +2941,8 @@ function callTaskStatusSuffix(status) {
       return ' · запись / карта';
     case 'taken_over':
       return ' · взял другой';
+    case 'superseded':
+      return ' · перенесено';
     default: {
       const _exhaustive = status;
       return _exhaustive ? ` · ${status}` : '';
@@ -3065,8 +3066,10 @@ async function loadShiftPeopleForCallPlan(planDate) {
 }
 
 async function fetchOpenPastCallTasks(planDate) {
+  const queue = await loadCallPlanQueueModule();
+  const carryStatuses = queue.CALL_CARRY_STATUSES || new Set(['pending', 'taken_over', 'no_answer', 'callback']);
   const open = [];
-  for (const status of CALL_PLAN_OPEN_STATUSES) {
+  for (const status of carryStatuses) {
     const snap = await db.collection('callTasks').where('status', '==', status).get();
     snap.docs.forEach((d) => {
       const data = d.data() || {};
@@ -3145,17 +3148,62 @@ async function ensureCallPlanGenerated(planDate, opts = {}) {
   if (!prev.createdAt) planPayload.createdAt = ts;
   // merge: сохранить notifiedAt / telegramNotifiedAt при пересборке
   batch.set(planRef, planPayload, { merge: true });
+
+  const closedStatuses = queue.CALL_CLOSED_STATUSES;
+  const supersededStatus = queue.CALL_SUPERSEDED_STATUS || 'superseded';
+
   for (const task of built.tasks) {
     const { id, ...rest } = task;
-    batch.set(db.collection('callTasks').doc(id), {
-      ...rest,
-      createdAt: ts,
-      updatedAt: ts,
-    });
+    const taskRef = db.collection('callTasks').doc(id);
+    const existingTask = await taskRef.get();
+    if (existingTask.exists) {
+      const existingData = existingTask.data() || {};
+      const existingStatus = existingData.status || 'pending';
+      if (closedStatuses && closedStatuses.has(existingStatus)) {
+        batch.set(
+          taskRef,
+          {
+            assignedAdminId: rest.assignedAdminId,
+            assignedAdminName: rest.assignedAdminName,
+            updatedAt: ts,
+          },
+          { merge: true }
+        );
+        continue;
+      }
+      batch.set(
+        taskRef,
+        {
+          ...rest,
+          createdAt: existingData.createdAt || ts,
+          updatedAt: ts,
+        },
+        { merge: true }
+      );
+    } else {
+      batch.set(taskRef, {
+        ...rest,
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    }
   }
+
+  for (const sourceId of built.supersededSourceIds || []) {
+    batch.set(
+      db.collection('callTasks').doc(sourceId),
+      {
+        status: supersededStatus,
+        supersededByPlanDate: dateKey,
+        updatedAt: ts,
+      },
+      { merge: true }
+    );
+  }
+
   await batch.commit();
   console.log(
-    `📞 Сгенерирован callPlans/${dateKey}: tasks=${built.tasks.length}, carried=${built.meta?.carriedCount || 0}`
+    `📞 Сгенерирован callPlans/${dateKey}: tasks=${built.tasks.length}, carried=${built.meta?.carriedCount || 0}, superseded=${(built.supersededSourceIds || []).length}`
   );
   return {
     ok: true,

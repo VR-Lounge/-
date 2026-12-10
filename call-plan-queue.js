@@ -5,19 +5,47 @@
  */
 
 export const CALL_QUOTA_PER_ADMIN = 5;
-/** Открытые задачи → хвост следующей смены */
+
+/** В работе сегодня (ещё нет результата звонка) */
 export const CALL_OPEN_STATUSES = new Set(["pending", "taken_over"]);
-/** Закрытые для прогресса и «недавно обзвонили» */
-export const CALL_CLOSED_STATUSES = new Set([
+
+/**
+ * Финальные: не тащить в хвост на следующий день.
+ * dead — навсегда вне очереди; остальные — cooldown.
+ */
+export const CALL_FINAL_STATUSES = new Set([
   "done",
-  "no_answer",
   "dead",
-  "callback",
   "warm",
   "booked",
 ]);
-/** Не брать в свежую очередь, если закрывали за N дней */
+
+/**
+ * Промежуточные результаты: задача дня закрыта, но контакт
+ * может вернуться в хвост следующей смены.
+ */
+export const CALL_RETRY_STATUSES = new Set(["no_answer", "callback"]);
+
+/** Что подхватываем как хвост с прошлых дат */
+export const CALL_CARRY_STATUSES = new Set([
+  ...CALL_OPEN_STATUSES,
+  ...CALL_RETRY_STATUSES,
+]);
+
+/**
+ * Любой зафиксированный результат звонка (UI модалки / «закрыли задачу дня»).
+ * Промежуточные no_answer/callback тоже сюда — контакт уже трогали сегодня.
+ */
+export const CALL_CLOSED_STATUSES = new Set([
+  ...CALL_FINAL_STATUSES,
+  ...CALL_RETRY_STATUSES,
+]);
+
+/** Не брать в свежую очередь, если финально закрывали за N дней */
 export const CALL_RECENT_COOLDOWN_DAYS = 14;
+
+/** Старый open/retry после переноса в новый день */
+export const CALL_SUPERSEDED_STATUS = "superseded";
 
 export function digitsPhone(phone) {
   return String(phone || "").replace(/\D/g, "");
@@ -61,14 +89,61 @@ export function taskIdFor(planDate, phoneDigits) {
 }
 
 /**
+ * Один телефон → одна «исходная» задача для хвоста:
+ * берём самую свежую carry-статусную, игнорируем телефоны с финалом.
+ */
+export function selectCarrySources({ pastOpenTasks, recentTasks, planDate }) {
+  const deadPhones = new Set();
+  const finalPhones = new Set();
+  const byPhone = new Map();
+
+  const scanTasks = Array.isArray(recentTasks) ? recentTasks : [];
+  for (const t of scanTasks) {
+    const phone = digitsPhone(t.phoneDigits || t.clientPhone);
+    if (!phone) continue;
+    const st = t.status || "pending";
+    const taskDate = String(t.planDate || "");
+    if (st === "dead") {
+      deadPhones.add(phone);
+      finalPhones.add(phone);
+    }
+    if (CALL_FINAL_STATUSES.has(st) && taskDate && taskDate < planDate) {
+      finalPhones.add(phone);
+    }
+  }
+
+  const pastOpen = (Array.isArray(pastOpenTasks) ? pastOpenTasks : [])
+    .map((t) => ({
+      ...t,
+      phoneDigits: digitsPhone(t.phoneDigits || t.clientPhone),
+    }))
+    .filter((t) => t.phoneDigits && CALL_CARRY_STATUSES.has(t.status || "pending"))
+    .filter((t) => String(t.planDate || "") < planDate);
+
+  for (const t of pastOpen) {
+    if (deadPhones.has(t.phoneDigits) || finalPhones.has(t.phoneDigits)) continue;
+    const prev = byPhone.get(t.phoneDigits);
+    if (!prev || String(t.planDate) > String(prev.planDate)) {
+      byPhone.set(t.phoneDigits, t);
+    }
+  }
+
+  const sources = Array.from(byPhone.values()).sort((a, b) =>
+    String(a.planDate).localeCompare(String(b.planDate))
+  );
+
+  return { sources, deadPhones, finalPhones };
+}
+
+/**
  * Собирает payload плана на дату (идемпотентная нарезка в памяти).
  *
  * @param {object} input
  * @param {string} input.planDate YYYY-MM-DD
  * @param {Array<{adminId:string, adminName:string, role?:string}>} input.people смена
  * @param {Array<object>} input.clients документы clients
- * @param {Array<object>} input.pastOpenTasks открытые callTasks с planDate < planDate
- * @param {Array<object>} input.recentTasks callTasks за cooldown-окно (для dead/recent)
+ * @param {Array<object>} input.pastOpenTasks open/retry callTasks с planDate < planDate
+ * @param {Array<object>} input.recentTasks callTasks за cooldown-окно (для dead/final/recent)
  * @param {number} [input.quota]
  * @param {"crm"|"bot"|"manual"} [input.source]
  */
@@ -85,36 +160,29 @@ export function buildDailyCallPlan(input) {
     return { ok: false, reason: "no_shift" };
   }
 
-  const deadPhones = new Set();
-  const recentClosedPhones = new Set();
-  const openPhones = new Set();
+  const { sources: pastOpen, deadPhones, finalPhones } = selectCarrySources({
+    pastOpenTasks: input.pastOpenTasks,
+    recentTasks: input.recentTasks,
+    planDate,
+  });
+
+  const recentClosedPhones = new Set(finalPhones);
+  const openPhones = new Set(pastOpen.map((t) => t.phoneDigits));
 
   const scanTasks = Array.isArray(input.recentTasks) ? input.recentTasks : [];
   for (const t of scanTasks) {
     const phone = digitsPhone(t.phoneDigits || t.clientPhone);
     if (!phone) continue;
     const st = t.status || "pending";
-    if (st === "dead") deadPhones.add(phone);
-    if (CALL_CLOSED_STATUSES.has(st) && t.planDate && t.planDate < planDate) {
+    // cooldown только по финальным — retry уходит в хвост, не в «свежие»
+    if (CALL_FINAL_STATUSES.has(st) && t.planDate && t.planDate < planDate) {
       recentClosedPhones.add(phone);
     }
-    if (CALL_OPEN_STATUSES.has(st) && t.planDate && t.planDate < planDate) {
-      openPhones.add(phone);
+    if (CALL_CARRY_STATUSES.has(st) && t.planDate && t.planDate < planDate) {
+      if (!finalPhones.has(phone) && !deadPhones.has(phone)) {
+        openPhones.add(phone);
+      }
     }
-  }
-
-  const pastOpen = (Array.isArray(input.pastOpenTasks) ? input.pastOpenTasks : [])
-    .map((t) => ({
-      ...t,
-      phoneDigits: digitsPhone(t.phoneDigits || t.clientPhone),
-    }))
-    .filter((t) => t.phoneDigits && CALL_OPEN_STATUSES.has(t.status || "pending"))
-    .filter((t) => String(t.planDate || "") < planDate)
-    .sort((a, b) => String(a.planDate).localeCompare(String(b.planDate)));
-
-  for (const t of pastOpen) {
-    openPhones.add(t.phoneDigits);
-    if ((t.status || "") === "dead") deadPhones.add(t.phoneDigits);
   }
 
   const buckets = people.map((p) => ({
@@ -128,6 +196,8 @@ export function buildDailyCallPlan(input) {
   /** @type {Map<string, object>} */
   const tasksById = new Map();
   const usedPhones = new Set();
+  /** Исходные task id, которые нужно пометить superseded при записи */
+  const supersededSourceIds = [];
 
   function pickCarryAdmin(previousAssigneeId, rr) {
     const others = buckets.filter((b) => b.adminId !== previousAssigneeId);
@@ -139,6 +209,7 @@ export function buildDailyCallPlan(input) {
   for (const old of pastOpen) {
     if (usedPhones.has(old.phoneDigits)) continue;
     if (deadPhones.has(old.phoneDigits)) continue;
+    if (finalPhones.has(old.phoneDigits)) continue;
     const bucket = pickCarryAdmin(old.assignedAdminId || null, carryRr++);
     const id = taskIdFor(planDate, old.phoneDigits);
     const task = {
@@ -152,11 +223,14 @@ export function buildDailyCallPlan(input) {
       status: "pending",
       resultNote: old.resultNote || "",
       previousAssigneeId: old.assignedAdminId || null,
-      carriedFromDate: old.planDate || null,
+      carriedFromDate: old.carriedFromDate || old.planDate || null,
     };
     tasksById.set(id, task);
     bucket.taskIds.push(id);
     usedPhones.add(old.phoneDigits);
+    if (old.id && String(old.id) !== id) {
+      supersededSourceIds.push(String(old.id));
+    }
   }
 
   const clients = (Array.isArray(input.clients) ? input.clients : [])
@@ -241,6 +315,7 @@ export function buildDailyCallPlan(input) {
       source,
     },
     tasks,
+    supersededSourceIds: Array.from(new Set(supersededSourceIds)),
     meta: {
       peopleCount: people.length,
       freshPerAdmin: buckets.map((b) => ({
@@ -250,6 +325,7 @@ export function buildDailyCallPlan(input) {
       })),
       carriedCount: tasks.filter((t) => !!t.carriedFromDate).length,
       freshCount: tasks.filter((t) => !t.carriedFromDate).length,
+      supersededCount: supersededSourceIds.length,
     },
   };
 }

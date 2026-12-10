@@ -9,7 +9,8 @@
   },
   "scripts": {
     "start": "node telegram-bot.js",
-    "dev": "nodemon telegram-bot.js"
+    "dev": "nodemon telegram-bot.js",
+    "test:call-plan": "node call-plan-queue.test.mjs"
   },
   "keywords": [
     "telegram",

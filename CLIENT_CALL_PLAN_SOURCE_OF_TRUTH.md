@@ -30,7 +30,10 @@
 | **Бот** | `/callplan` если плана нет — сначала собрать, потом notify; polling listener тоже `autoGenerate` |
 
 Идемпотентность: если `callPlans/{date}` уже есть и в `assignments` есть `taskIds` — **не** пересобирать (кроме явного force / кнопки «Собрать»).  
-Cooldown свежей очереди: **14 дней** после закрытого статуса; `dead` — навсегда вне очереди.
+Cooldown свежей очереди: **14 дней** после **финального** статуса (`done` / `warm` / `booked`); `dead` — навсегда вне очереди.  
+`no_answer` / `callback` → **хвост** следующей смены (не свежая квота).  
+При переносе хвоста исходная задача → `superseded` (чтобы не плодить вечные `pending`).  
+Финальный результат на сегодняшней задаче также supersede’ит осиротевшие open/retry того же `phoneDigits`.
 
 ---
 
@@ -66,7 +69,7 @@ Cooldown свежей очереди: **14 дней** после закрыто�
   assignedAdminId: string,
   assignedAdminName: string,
   planDate: "YYYY-MM-DD",
-  status: "pending" | "done" | "no_answer" | "dead" | "callback" | "warm" | "booked" | "taken_over",
+  status: "pending" | "done" | "no_answer" | "dead" | "callback" | "warm" | "booked" | "taken_over" | "superseded",
   resultNote: string,
   previousAssigneeId: string | null,
   carriedFromDate: string | null,  // YYYY-MM-DD, если хвост
@@ -87,15 +90,18 @@ Cooldown свежей очереди: **14 дней** после закрыто�
 | `callback` | Перезвонить |
 | `warm` | Тёплый |
 | `booked` | Запись или карта |
+| `superseded` | Перенесено (служебный; не в плане дня) |
 
-«Закрытые» для cooldown/очереди: `done`, `no_answer`, `dead`, `callback`, `warm`, `booked`.  
-Прогресс X/5 (выполнено): только `done`, `booked`, `warm`, `dead`.  
-Открытые (хвост): `pending`, `taken_over`.  
+**Финальные** (не в хвост; cooldown / forever): `done`, `dead`, `warm`, `booked`.  
+**Retry → хвост**: `no_answer`, `callback`.  
+**Открытые сегодня**: `pending`, `taken_over`.  
+**Carry-источники** (past open): `pending` + `taken_over` + `no_answer` + `callback`, **кроме** телефонов с любым финалом в окне.  
+Прогресс X/5: только `done`, `booked`, `warm`, `dead`.  
 Теги UI: зелёный (`taken_over`/`done`/`warm`/`booked`), жёлтый (`no_answer`/`callback`), красный (`pending`/`dead`/хвост).
 
 ### `clients` (обновление при сохранении результата)
 
-Пишем по возможности из формы результата: `comments`, `birthDates`, `vkUsername`, `maxUsername`, `telegramUsername`, `updatedAt`.  
+Пишем по возможности из формы результата: `comments`, `birthDates`, `lastCallStatus`, `lastCallAt`, `phoneDead` (при `dead`), `updatedAt`.  
 Ключ клиента — `phoneDigits` (как и раньше).
 
 ### Gift-бейдж
