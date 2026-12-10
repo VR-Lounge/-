@@ -112,7 +112,7 @@ export function selectCarrySources({ pastOpenTasks, recentTasks, planDate }) {
     }
   }
 
-  const pastOpen = (Array.isArray(pastOpenTasks) ? pastOpenTasks : [])
+  const pastOpenAll = (Array.isArray(pastOpenTasks) ? pastOpenTasks : [])
     .map((t) => ({
       ...t,
       phoneDigits: digitsPhone(t.phoneDigits || t.clientPhone),
@@ -120,11 +120,25 @@ export function selectCarrySources({ pastOpenTasks, recentTasks, planDate }) {
     .filter((t) => t.phoneDigits && CALL_CARRY_STATUSES.has(t.status || "pending"))
     .filter((t) => String(t.planDate || "") < planDate);
 
-  for (const t of pastOpen) {
-    if (deadPhones.has(t.phoneDigits) || finalPhones.has(t.phoneDigits)) continue;
+  /** Осиротевшие open/retry у телефонов с финалом — закрыть, иначе через cooldown вернутся */
+  const blockedSourceIds = [];
+  /** Более старые дубли того же телефона (не выбранные как carry-source) */
+  const duplicateOlderIds = [];
+  for (const t of pastOpenAll) {
+    if (deadPhones.has(t.phoneDigits) || finalPhones.has(t.phoneDigits)) {
+      if (t.id) blockedSourceIds.push(String(t.id));
+      continue;
+    }
     const prev = byPhone.get(t.phoneDigits);
-    if (!prev || String(t.planDate) > String(prev.planDate)) {
+    if (!prev) {
       byPhone.set(t.phoneDigits, t);
+      continue;
+    }
+    if (String(t.planDate) > String(prev.planDate)) {
+      if (prev.id) duplicateOlderIds.push(String(prev.id));
+      byPhone.set(t.phoneDigits, t);
+    } else if (t.id && String(t.id) !== String(prev.id)) {
+      duplicateOlderIds.push(String(t.id));
     }
   }
 
@@ -132,7 +146,14 @@ export function selectCarrySources({ pastOpenTasks, recentTasks, planDate }) {
     String(a.planDate).localeCompare(String(b.planDate))
   );
 
-  return { sources, deadPhones, finalPhones };
+  return {
+    sources,
+    deadPhones,
+    finalPhones,
+    blockedSourceIds: Array.from(
+      new Set([...blockedSourceIds, ...duplicateOlderIds])
+    ),
+  };
 }
 
 /**
@@ -160,7 +181,12 @@ export function buildDailyCallPlan(input) {
     return { ok: false, reason: "no_shift" };
   }
 
-  const { sources: pastOpen, deadPhones, finalPhones } = selectCarrySources({
+  const {
+    sources: pastOpen,
+    deadPhones,
+    finalPhones,
+    blockedSourceIds = [],
+  } = selectCarrySources({
     pastOpenTasks: input.pastOpenTasks,
     recentTasks: input.recentTasks,
     planDate,
@@ -231,6 +257,10 @@ export function buildDailyCallPlan(input) {
     if (old.id && String(old.id) !== id) {
       supersededSourceIds.push(String(old.id));
     }
+  }
+
+  for (const blockedId of blockedSourceIds) {
+    supersededSourceIds.push(blockedId);
   }
 
   const clients = (Array.isArray(input.clients) ? input.clients : [])

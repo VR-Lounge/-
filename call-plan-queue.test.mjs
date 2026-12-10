@@ -58,6 +58,10 @@ function run() {
     assert(built.ok, "plan should build");
     const carried = built.tasks.filter((t) => t.phoneDigits === phoneAirat);
     assert(carried.length === 0, "Айрат с done не должен быть в хвосте 10.12");
+    assert(
+      (built.supersededSourceIds || []).includes(`2026-12-01_${phoneAirat}`),
+      "осиротевший pending при наличии done → superseded"
+    );
   }
 
   // 2) no_answer / callback → остаются в хвосте
